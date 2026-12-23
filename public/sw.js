@@ -1,42 +1,85 @@
-const cacheName = "innersky-shell-v1";
-const shellAssets = ["/", "/manifest.webmanifest"];
+/*
+ * Opens the app without internet: one copy of "/" and the files it loads. Reading a new sky still needs
+ * the server, and photos are never stored here.
+ */
+const CACHE = "innersky-1";
+const PATIENCE = 4000;
+const SKIES = ["/skies/night.jpg", "/skies/dusk.jpg", "/skies/noon.jpg"];
 
-self.addEventListener("install", (event) => {
+const assetsIn = (text) => [...new Set(text.match(/\/_next\/static\/[^"'\\\s)?]+/g) ?? [])];
+
+/** Saves the page last, after everything it needs, so a half-saved page is never served. */
+async function keep(response) {
+  const cache = await caches.open(CACHE);
+  const html = await response.clone().text();
+  const before = await (await cache.match("/"))?.text();
+  if (html === before) return;
+  const wanted = [...assetsIn(html), ...SKIES];
+  const store = async (url) => {
+    if (await cache.match(url)) return;
+    const file = await fetch(url);
+    if (!file.ok) throw new Error(`${url} ${file.status}`);
+    await cache.put(url, file);
+  };
+  await Promise.all(wanted.map(store));
+  for (const url of wanted.filter((name) => name.endsWith(".css"))) {
+    const css = await (await cache.match(url)).text();
+    const fonts = [...css.matchAll(/url\(["']?([^"')]+\.woff2)/g)].map(
+      (match) => new URL(match[1], new URL(url, location.origin)).pathname
+    );
+    await Promise.all(fonts.map(store));
+    wanted.push(...fonts);
+  }
+  await cache.put("/", response);
+  // A page opened from the previous copy may still be loading its files, so those stay one round longer.
+  const alive = new Set([...wanted, ...assetsIn(before ?? "")]);
+  for (const request of await cache.keys()) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/_next/") && !pathname.endsWith(".woff2") && !alive.has(pathname)) await cache.delete(request);
+  }
+}
+
+async function open(event, url) {
+  const saved = async () => {
+    const page = await caches.match("/");
+    if (!page) return undefined;
+    return url.pathname === "/" ? page : undefined;
+  };
+  const online = fetch(event.request).then((response) => {
+    if (response.status >= 500) throw new Error(String(response.status));
+    if (url.pathname === "/" && response.ok) event.waitUntil(keep(response.clone()).catch(() => {}));
+    return response;
+  });
+  event.waitUntil(online.catch(() => {}));
+  const slow = new Promise((resolve) => setTimeout(resolve, PATIENCE)).then(saved);
+  try {
+    return (await Promise.race([online, slow])) ?? (await online);
+  } catch {
+    return (await saved()) ?? Response.error();
+  }
+}
+
+addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(cacheName)
-      .then((cache) => cache.addAll(shellAssets))
-      .catch(() => undefined),
+    fetch("/", { cache: "no-cache" })
+      .then((response) => (response.ok ? keep(response) : Promise.reject(new Error(String(response.status)))))
+      .then(() => skipWaiting())
   );
-  self.skipWaiting();
 });
 
-self.addEventListener("activate", (event) => {
+addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== cacheName).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim()),
+      .then((names) => Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name))))
+      .then(() => clients.claim())
   );
 });
 
-self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  const url = new URL(request.url);
-
-  if (request.method !== "GET" || url.pathname.startsWith("/api/")) {
-    return;
-  }
-
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response.ok && url.origin === self.location.origin) {
-          const copy = response.clone();
-          caches.open(cacheName).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match("/"))),
-  );
+addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== location.origin) return;
+  if (event.request.mode === "navigate") event.respondWith(open(event, url));
+  else if (url.pathname.startsWith("/_next/static/") || SKIES.includes(url.pathname))
+    event.respondWith(caches.match(url.pathname).then((file) => file ?? fetch(event.request)));
 });

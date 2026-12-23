@@ -1,37 +1,21 @@
 import type { MetadataRoute } from "next";
+import { siteDescription, siteName } from "@/lib/site";
 
 export default function manifest(): MetadataRoute.Manifest {
+  const icon = (name: string, purpose: "any" | "maskable") =>
+    [192, 512].map((size) => ({ src: `/icons/${name}-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose }));
   return {
-    name: "ฟ้าข้างใน",
-    short_name: "ฟ้าข้างใน",
-    description: "อัปโหลดรูปท้องฟ้า แล้วรับคำปลอบใจเบา ๆ จากฟ้าข้างใน",
+    id: "/",
+    name: siteName,
+    short_name: siteName,
+    description: siteDescription,
+    lang: "th",
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#fffaf2",
-    theme_color: "#e8f2f7",
-    orientation: "portrait",
-    categories: ["lifestyle", "photo", "wellness"],
-    lang: "th",
-    icons: [
-      {
-        src: "/icon",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "any",
-      },
-      {
-        src: "/icon",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "maskable",
-      },
-      {
-        src: "/apple-icon",
-        sizes: "180x180",
-        type: "image/png",
-        purpose: "any",
-      },
-    ],
+    theme_color: "#2c3f73",
+    background_color: "#cfe6f4",
+    categories: ["lifestyle", "photo"],
+    icons: [...icon("icon", "any"), ...icon("maskable", "maskable")]
   };
 }
