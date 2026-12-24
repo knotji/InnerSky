@@ -62,7 +62,7 @@ describe("reading a sky", () => {
   });
 
   it("rejects sentences that are not clean short Thai", () => {
-    for (const look of ["", "Beautiful sky today", "เมฆตั้งใจว่าyมาให้คุณมอง", "<b>ฟ้าสวยมากเลยวันนี้</b>", "ฟ้า".repeat(80)])
+    for (const look of ["", "Beautiful sky today", "เมฆตั้งใจว่าyมาให้คุณมอง", "ไม่ต้องคว้าไว้ทุกอย่างห\u0631อก", "<b>ฟ้าสวยมากเลยวันนี้</b>", "ฟ้า".repeat(80)])
       expect(() => parseAnswer(JSON.stringify({ ...good, look }))).toThrow();
     for (const name of ["ฟ้า", "ฟ้าที่".repeat(9)]) expect(() => parseAnswer(JSON.stringify({ ...good, name }))).toThrow();
     expect(() => parseAnswer(JSON.stringify({ ...good, step: undefined }))).toThrow();
@@ -77,6 +77,12 @@ it("catches garbled Thai and asks the same model again", async () => {
   expect(ask.mock.calls.map(([, init]) => JSON.parse(init.body).model)).toEqual(Array(2).fill("gemini-3.1-flash-lite"));
   const fine = "น้ำค้างเกาะก็ได้ เสื้อผ้าชิ้นนี้ ปีนี้สิ่งที่สำคัญคือจังหวะ เล่นเปียโนอยู่ใกล้ ๆ";
   expect(parseAnswer(JSON.stringify({ ...good, look: fine }))?.look).toBe(fine);
+});
+
+it("keeps funerals and ghosts out of the sky, but not butterflies or meteors", () => {
+  const named = (name: string) => () => parseAnswer(JSON.stringify({ ...good, name }));
+  for (const name of ["ฟ้าที่กำลังจุดธูปใจ", "ฟ้าของดวงวิญญาณ", "ฟ้าที่มีผีลอยมา", "ฟ้าที่ยกมือไหว้"]) expect(named(name), name).toThrow();
+  for (const name of ["ฟ้าที่มีผีเสื้อบิน", "ฟ้าที่รอผีพุ่งไต้", "ฟ้าที่โล่งใจ", "ฟ้าที่ยังไหวอยู่"]) expect(named(name), name).not.toThrow();
 });
 
 it("spaces ๆ the Thai way", () => {
