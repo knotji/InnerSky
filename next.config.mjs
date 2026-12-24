@@ -27,5 +27,9 @@ const headers = [
 /** @type {import('next').NextConfig} */
 export default {
   poweredByHeader: false,
+  // The old address on Vercel sends everyone here, so links shared before the move still open.
+  redirects: async () => [
+    { source: "/:path*", has: [{ type: "host", value: ".*\\.vercel\\.app" }], destination: "https://innersky.knotji.dev/:path*", permanent: true }
+  ],
   headers: () => [{ source: "/(.*)", headers }]
 };

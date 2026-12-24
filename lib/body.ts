@@ -16,3 +16,13 @@ export async function readUpTo(request: Request, most: number): Promise<Buffer |
     parts.push(value);
   }
 }
+
+/** True when a page on another site sent this. The browser says so itself; older ones only name the sending page. */
+export function fromElsewhere(request: Request) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site !== "same-origin" && site !== "none";
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
+  return !URL.canParse(origin) || new URL(origin).host !== host;
+}

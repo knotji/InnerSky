@@ -9,7 +9,8 @@
     "type-check": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "icons": "node scripts/make-icons.mjs",
-    "walk": "node scripts/walk.mjs"
+    "walk": "node scripts/walk.mjs",
+    "tone": "node scripts/tone.mjs"
   },
   "dependencies": {
     "@fontsource/mali": "^5.2.5",

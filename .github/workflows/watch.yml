@@ -1,0 +1,23 @@
+# Asks the live site every half hour whether it is up and whether Gemini still reads the skies. When this fails, GitHub emails the repository owner.
+# GitHub pauses schedules in a repository with no activity for 60 days: press "Enable workflow" under Actions then.
+name: watch
+
+on:
+  schedule:
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask innersky.knotji.dev
+        run: |
+          for attempt in 1 2 3; do
+            if body=$(curl -fsS -m 20 https://innersky.knotji.dev/api/health); then break; fi
+            body=""
+            sleep 30
+          done
+          echo "$body"
+          echo "$body" | jq -e '.ok and ((.wrote.spare < 5) or (.wrote.spare <= .wrote.gemini))'

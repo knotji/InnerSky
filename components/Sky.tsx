@@ -45,6 +45,17 @@ const Phrases = ({ children }: { children: string }) =>
       </span>
     ));
 
+/** Tells the server that something happened, as a number only. `once` keeps it to one per browser tab. */
+const tell = (what: string, once = true) => {
+  try {
+    if (once && sessionStorage.getItem(`told.${what}`)) return;
+    if (once) sessionStorage.setItem(`told.${what}`, "1");
+  } catch {
+    return;
+  }
+  void fetch(`/api/count?what=${what}`, { method: "POST", keepalive: true }).catch(() => {});
+};
+
 export default function Sky() {
   const [view, setView] = useState(START);
   const [last, setLast] = useState<Kept | null>(null);
@@ -62,6 +73,7 @@ export default function Sky() {
   useEffect(() => {
     now.current = view;
   }, [view]);
+  useEffect(() => tell("open"), []);
 
   const show = useCallback((kept: Kept) => setView({ phase: "told", ...kept }), []);
 
