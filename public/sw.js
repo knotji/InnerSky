@@ -3,11 +3,12 @@
  * the server, and photos are never stored here. Nothing under /api/ passes through this file.
  * Raise CACHE with every release that changes the page or the three skies, or old phones keep the old ones.
  */
-const CACHE = "innersky-3";
+const CACHE = "innersky-4";
 // Other pages worth opening without internet. Each is saved beside "/" with the files it loads.
 const PAGES = ["/about"];
 const PATIENCE = 4000;
-const SKIES = ["/skies/night.jpg", "/skies/dusk.jpg", "/skies/noon.jpg"];
+// The .webp ones are what the first screen shows; the .jpg ones are what "try this sky" sends to be read.
+const SKIES = ["/skies/night.webp", "/skies/dusk.webp", "/skies/noon.webp", "/skies/night.jpg", "/skies/dusk.jpg", "/skies/noon.jpg"];
 
 const assetsIn = (text) => [...new Set(text.match(/\/_next\/static\/[^"'\\\s)?]+/g) ?? [])];
 

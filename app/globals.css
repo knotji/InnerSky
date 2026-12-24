@@ -41,21 +41,21 @@ a {
   --ink: #2f2440;
 }
 .sky {
-  background: url(/skies/dusk.jpg) center / cover;
+  background: url(/skies/dusk.webp) center / cover;
 }
 [data-hour="noon"] .stage {
   --page: #d3e6f3;
   --ink: #12304c;
 }
 [data-hour="noon"] .sky {
-  background-image: url(/skies/noon.jpg);
+  background-image: url(/skies/noon.webp);
 }
 [data-hour="night"] .stage {
   --page: #1c2440;
   --ink: #f5f1e8;
 }
 [data-hour="night"] .sky {
-  background-image: url(/skies/night.jpg);
+  background-image: url(/skies/night.webp);
 }
 .photo {
   flex: none;
