@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource/mali": "^5.2.5",
     "next": "^16.5.3",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -23,6 +24,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "jsqr": "^1.4.0",
     "typescript": "^5.9.3",
     "vitest": "^4.0.0"
   },

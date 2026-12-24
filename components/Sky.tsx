@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Install, { useOffline } from "@/components/Install";
+import Leave, { useInApp } from "@/components/Leave";
+import { asData } from "@/lib/inapp";
 import { forget, keep, read, type Kept, type Told } from "@/lib/last";
 import { drawCard, forAi, open, type Photo } from "@/lib/photo";
 import { landing, placeOf, type Place } from "@/lib/place";
@@ -11,7 +14,8 @@ import { voices } from "@/lib/voices";
 import { within } from "@/lib/within";
 
 type Phase = "home" | "looking" | "told" | "voices" | "nosky";
-type View = { phase: Phase; photo: Photo | null; told: Told | null; voice: number; day: number };
+/** `slow` marks words that have just been written: only those arrive phrase by phrase. */
+type View = { phase: Phase; photo: Photo | null; told: Told | null; voice: number; day: number; slow?: boolean };
 /** One line under the buttons: something went wrong (`bad`), or something was done. */
 type Word = { text: string; bad?: boolean } | null;
 
@@ -21,7 +25,7 @@ const LEAST_WAIT = 2400;
 const MOST_WAIT = 25_000;
 const WHY = {
   busy: "ตอนนี้ยังดูฟ้าผืนนี้ให้ไม่ได้ เลยหยิบประโยคที่เราเขียนไว้มาให้ก่อน",
-  often: "โยนมาหลายผืนเลย ขอพักสักครู่นะ ระหว่างนี้หยิบประโยคที่เราเขียนไว้มาให้ก่อน",
+  often: "ตอนนี้มีคนโยนฟ้ามาเยอะ ขอพักสักครู่นะ ระหว่างนี้หยิบประโยคที่เราเขียนไว้มาให้ก่อน",
   offline: "ตอนนี้ไม่มีเน็ต เลยหยิบประโยคที่เราเขียนไว้มาให้ก่อน"
 };
 
@@ -35,15 +39,17 @@ const mark = (sky: Place["sky"]) => {
   history[here ? "replaceState" : "pushState"]({ innersky: { sky, back } }, "", "#sky");
 };
 
-/** Breaks lines only between phrases, never inside one. */
-const Phrases = ({ children }: { children: string }) =>
-  th(children)
-    .split(" ")
-    .map((phrase, index) => (
-      <span key={index}>
-        <span className="phrase">{phrase}</span>{" "}
-      </span>
-    ));
+const parts = (text: string) => th(text).split(" ");
+const turn = (n: number) => ({ "--n": n }) as CSSProperties;
+/** Breaks lines only between phrases, never inside one. With `from`, each phrase arrives in its turn. */
+const Phrases = ({ children, from }: { children: string; from?: number }) =>
+  parts(children).map((phrase, index) => (
+    <span key={index}>
+      <span className="phrase" style={from === undefined ? undefined : turn(from + index)}>
+        {phrase}
+      </span>{" "}
+    </span>
+  ));
 
 /** Tells the server that something happened, as a number only. `once` keeps it to one per browser tab. */
 const tell = (what: string, once = true) => {
@@ -67,7 +73,7 @@ export default function Sky() {
   const leaving = useRef(false);
   const asking = useRef<AbortController | null>(null);
   const main = useRef<HTMLElement>(null);
-  const { phase, photo, told, voice, day } = view;
+  const { phase, photo, told, voice, day, slow } = view;
   useOffline();
 
   useEffect(() => {
@@ -75,7 +81,7 @@ export default function Sky() {
   }, [view]);
   useEffect(() => tell("open"), []);
 
-  const show = useCallback((kept: Kept) => setView({ phase: "told", ...kept }), []);
+  const show = useCallback((kept: Kept, slow = false) => setView({ phase: "told", ...kept, slow }), []);
 
   // Runs when the page opens and on every step back or forward, so Back leads home and a refresh keeps the words.
   const follow = useCallback((step?: PopStateEvent) => {
@@ -172,7 +178,7 @@ export default function Sky() {
       if (!answer) return setView((seen) => ({ ...seen, phase: "nosky" }));
       const kept = { photo: from, told: answer, voice: how, day: Date.now() };
       keep(kept);
-      show(kept);
+      show(kept, true);
     },
     [begin, show]
   );
@@ -234,15 +240,24 @@ export default function Sky() {
     forget();
     home({ text: "ลบออกจากเครื่องแล้ว" });
   };
-  const said = word && (
-    <p className="note" role={word.bad ? "alert" : "status"}>
-      {word.text}
+  // Always on the page, so a screen reader hears the words when they come.
+  const said = (
+    <p className={word ? "note" : "note none"} role={word?.bad ? "alert" : "status"}>
+      {word?.text}
     </p>
   );
 
   // Until a photo is open, the page wears the home sky, which the stylesheet picks by the hour.
   const sky = phase === "home" ? null : photo;
   const wear = sky ? { "--page": sky.tint.page, "--ink": sky.tint.ink, "--shape": sky.width / sky.height } : { "--shape": 0.72 };
+  // The words arrive phrase by phrase: the name, how the sky looks, then the sentence. All of it within about three seconds.
+  const healAt = told ? 2 + parts(told.look).length : 0;
+  const turns = told ? healAt + parts(told.heal).length : 0;
+  // Opened again, from "the latest sky" or a refresh, they are simply there.
+  const at = (n: number) => (slow ? turn(n) : undefined);
+  const late = slow ? " late" : "";
+  const pace = phase === "told" && told && slow ? ({ "--end": turns, "--step": `${Math.min(0.42, 3 / turns).toFixed(3)}s` } as CSSProperties) : undefined;
+
   return (
     <div className="stage" style={wear as CSSProperties}>
       {sky ? (
@@ -253,7 +268,7 @@ export default function Sky() {
       ) : (
         <div className="photo sky" />
       )}
-      <main ref={main}>
+      <main ref={main} style={pace}>
         {phase === "home" && (
           <>
             <h1 tabIndex={-1}>{over ? "ปล่อยลงมาได้เลย" : "วันนี้ฟ้าเป็นยังไงบ้าง"}</h1>
@@ -280,6 +295,11 @@ export default function Sky() {
             <p className="note">
               <Phrases>เราไม่เก็บรูปของคุณไว้ที่เรา รูปล่าสุดจะอยู่ในเครื่องนี้เท่านั้น และลบได้เสมอ ส่วน Gemini ของ Google จะช่วยดูรูป ซึ่ง Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้า ไม่ติดหน้าใครนะ</Phrases>
             </p>
+            {/* After the line about Gemini and Google, which has to be seen before a photo is chosen. */}
+            <Leave />
+            <p className="tiny">
+              <Link href="/about">ฟ้าข้างในคืออะไร</Link>
+            </p>
           </>
         )}
 
@@ -288,18 +308,20 @@ export default function Sky() {
         {phase === "told" && told && photo && (
           <>
             <h1 tabIndex={-1} className="told">
-              <span className="name">{th(told.name)}</span>
+              <span className="name phrase" style={at(0)}>
+                {th(told.name)}
+              </span>
               <span className="look">
-                <Phrases>{told.look}</Phrases>
+                <Phrases from={slow ? 1 : undefined}>{told.look}</Phrases>
               </span>
               <span className={told.heal.length > 64 ? "heal long" : "heal"}>
-                <Phrases>{told.heal}</Phrases>
+                <Phrases from={slow ? healAt : undefined}>{told.heal}</Phrases>
               </span>
             </h1>
-            {told.why && <p className="note">
+            {told.why && <p className={`note${late}`}>
                 <Phrases>{WHY[told.why]}</Phrases>
               </p>}
-            <Keep key={told.heal} photo={photo} told={told} date={dateOf(day)}>
+            <Keep key={told.heal} photo={photo} told={told} date={dateOf(day)} late={late}>
               {told.why ? (
                 <button className="quiet" onClick={() => void ask(photo, voice)}>
                   ลองดูฟ้าอีกครั้ง
@@ -314,25 +336,25 @@ export default function Sky() {
               </button>
             </Keep>
             {said}
-            <div className="after">
+            <div className={`after${late}`}>
               <h2>สิ่งเล็ก ๆ สำหรับวันนี้ ถ้าพอมีแรง</h2>
               <p className="step">
                 <Phrases>{told.step}</Phrases>
               </p>
               <Install />
               <p className="note">
-                <Phrases>ถ้าช่วงนี้ใจหนักจนอยากมีคนฟัง</Phrases>
-                <span className="phrase">
-                  โทร <a href="tel:1323">1323</a> ได้เลยนะ
-                </span>{" "}
-                <Phrases>สายด่วนสุขภาพจิต ฟรี ทั้งวันทั้งคืน</Phrases>
-              </p>
-              <p className="note">
                 <Phrases>{`${told.why ? "ประโยคข้างบนเราเขียนเอง เลือกให้ตามสีของฟ้า" : "ประโยคข้างบน Gemini เขียนจากฟ้าในรูป"} ตั้งใจให้เป็นเพื่อน ไม่ได้ตัดสินว่าคุณเป็นยังไง`}</Phrases>
               </p>
               <button className="quiet note" onClick={remove}>
                 ลบฟ้าผืนนี้ออกจากเครื่อง
               </button>
+              <p className="tiny">
+                <Phrases>ถ้าใจหนักจนอยากมีคนฟัง</Phrases>
+                <span className="phrase">
+                  สายด่วนสุขภาพจิต <a href="tel:1323">1323</a>
+                </span>{" "}
+                <Phrases>ฟรี ทั้งวันทั้งคืน</Phrases>
+              </p>
             </div>
           </>
         )}
@@ -383,8 +405,8 @@ function Looking({ onStop }: { onStop: () => void }) {
   }, []);
   return (
     <>
-      <h1 tabIndex={-1} className="small" role="status">
-        <span key={String(slow)} className="soft">
+      <h1 tabIndex={-1} className="small">
+        <span key={String(slow)} className="soft" role="status">
           {slow ? "ขอดูอีกนิดนะ ระหว่างนี้หายใจช้า ๆ ไปด้วยกัน" : "กำลังมองฟ้าของคุณอยู่"}
         </span>
       </h1>
@@ -395,7 +417,7 @@ function Looking({ onStop }: { onStop: () => void }) {
   );
 }
 
-function Keep({ photo, told, date, children }: { photo: Photo; told: Told; date: string; children: React.ReactNode }) {
+function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told; date: string; late: string; children: React.ReactNode }) {
   const [file, setFile] = useState<File | null>(null);
   const [failed, setFailed] = useState(false);
   const [showing, setShowing] = useState("");
@@ -413,7 +435,6 @@ function Keep({ photo, told, date, children }: { photo: Photo; told: Told; date:
       here = false;
     };
   }, [draw]);
-  useEffect(() => () => URL.revokeObjectURL(showing), [showing]);
 
   const save = async (file: File) => {
     const touch = matchMedia("(pointer: coarse)").matches;
@@ -430,7 +451,9 @@ function Keep({ photo, told, date, children }: { photo: Photo; told: Told; date:
     if (touch) {
       // Its own step in the history, so the phone's Back closes the picture and stays on this sky.
       history.pushState({ innersky: { ...(placeOf(history.state) ?? { sky: "told", back: false }), sheet: true } }, "");
-      return setShowing(url);
+      // As text rather than a "blob:" address: browsers inside other apps can save that from a long press more often.
+      URL.revokeObjectURL(url);
+      return setShowing(await asData(file));
     }
     const link = document.createElement("a");
     link.href = url;
@@ -452,7 +475,7 @@ function Keep({ photo, told, date, children }: { photo: Photo; told: Told; date:
 
   return (
     <>
-      <div className="row">
+      <div className={`row${late}`}>
         <button ref={opener} className="go" onClick={() => void (file ? save(file) : again())} disabled={!file && !failed}>
           เก็บภาพนี้ไว้
         </button>
@@ -471,6 +494,7 @@ function Keep({ photo, told, date, children }: { photo: Photo; told: Told; date:
 /** The saved picture, to press and hold. A real dialog: Escape and Back close it. The caller hands the focus back, since Safari does not focus a tapped button. */
 function Sheet({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const sheet = useRef<HTMLDialogElement>(null);
+  const inside = useInApp();
   useEffect(() => {
     const dialog = sheet.current!;
     if (!dialog.open) dialog.showModal();
@@ -485,8 +509,8 @@ function Sheet({ src, alt, onClose }: { src: string; alt: string; onClose: () =>
   return (
     <dialog ref={sheet} className="sheet" aria-label="ภาพฟ้าของคุณ" onClose={closed}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={alt} />
-      <p>กดค้างที่ภาพเพื่อบันทึกหรือส่งต่อ</p>
+      <img src={src} width={1080} height={1920} alt={alt} />
+      <p>{inside ? "กดค้างที่ภาพเพื่อบันทึก ถ้าเก็บไม่ได้ แคปหน้าจอนี้ไว้แทนได้นะ" : "กดค้างที่ภาพเพื่อบันทึกหรือส่งต่อ"}</p>
       <button className="go" autoFocus onClick={() => sheet.current?.close()}>
         กลับไปที่ฟ้า
       </button>

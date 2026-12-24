@@ -20,4 +20,4 @@ jobs:
             sleep 30
           done
           echo "$body"
-          echo "$body" | jq -e '.ok and ((.wrote.spare < 5) or (.wrote.spare <= .wrote.gemini))'
+          echo "$body" | jq -e '.ok and ((.wrote.streak // 0) < 5) and ((.wrote.spare < 5) or (.wrote.spare <= .wrote.gemini))'

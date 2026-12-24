@@ -107,7 +107,31 @@ h1 {
 .told span.look,
 .told span.heal {
   display: block;
-  animation: soft 1.1s ease-out both;
+}
+/* The words arrive one phrase after another. --n is a phrase's turn and --step the time between turns. */
+.told .phrase {
+  animation: arrive 0.9s ease-out both;
+  animation-delay: calc(var(--n, 0) * var(--step, 0.4s));
+}
+/* What follows the words waits for the last of them. Hidden outright meanwhile: a button nobody can see must not take a tap or the keyboard's focus. */
+.late {
+  animation: wait 0.9s ease-out both;
+  animation-delay: calc(var(--end, 0) * var(--step, 0.4s) + 0.3s);
+}
+@keyframes wait {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+.note.none {
+  display: none;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(0.3em);
+  }
 }
 .name {
   font-size: 19px;
@@ -122,7 +146,6 @@ h1 {
   margin: 8px 0 18px;
   font-size: clamp(25px, 7.1vw, 31px);
   line-height: 1.52;
-  animation-delay: 1.1s;
 }
 /* The AI sometimes runs long. Smaller words keep the button on the first screen. */
 .told .long {
@@ -153,10 +176,67 @@ h1 {
   padding: 13px 7px;
   margin: 0 -7px;
 }
+/* The hotline is always there, in small print, without being the loudest thing on a calm page. */
+.tiny {
+  margin-top: 22px;
+  max-width: 34em;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.tiny a {
+  padding: 15px 10px;
+  margin: 0 -10px;
+}
+.leave {
+  margin: 14px 0 2px;
+  max-width: 34em;
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+.leave .row {
+  margin-top: 2px;
+}
+.leave .address {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+a.go {
+  text-decoration: none;
+}
+.about {
+  display: block;
+  max-width: 34em;
+  margin: 0 auto;
+  padding: max(40px, env(safe-area-inset-top)) 22px max(48px, env(safe-area-inset-bottom));
+  font-size: 17px;
+  line-height: 1.8;
+}
+.about h1 {
+  margin-bottom: 14px;
+  font-size: clamp(26px, 7vw, 32px);
+  line-height: 1.5;
+}
+.about h2 {
+  margin: 30px 0 6px;
+  font-size: 19px;
+  font-weight: 500;
+}
+.about ol {
+  margin: 0;
+  padding-left: 1.4em;
+}
+.about .row {
+  margin-top: 30px;
+}
 .told + .note {
   margin: -8px 0 16px;
 }
 
+button,
+label,
+a {
+  touch-action: manipulation;
+}
 button,
 label {
   padding: 0;
@@ -174,7 +254,7 @@ input[type="file"] {
   opacity: 0;
 }
 :is(button, a):focus-visible,
-label:focus-within {
+label:has(input:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
   border-radius: 6px;
@@ -258,6 +338,9 @@ button:disabled {
 }
 
 .sheet {
+  /* The picture opens from inside the waiting row and must not wait with it. */
+  visibility: visible;
+  overscroll-behavior: contain;
   position: fixed;
   inset: 0;
   width: 100%;
@@ -314,9 +397,8 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   .toss,
   .soft,
-  .told span.name,
-  .told span.look,
-  .told span.heal {
+  .told .phrase,
+  .late {
     animation: none;
   }
 }

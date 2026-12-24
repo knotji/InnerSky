@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { inApp } from "@/lib/inapp";
 
 type InstallPrompt = Event & { prompt: () => Promise<unknown> };
 
@@ -28,8 +29,8 @@ const way = () => {
   if (matchMedia("(display-mode: standalone)").matches) return "none";
   if (offer) return "ask";
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  // Browsers inside LINE, Instagram and Facebook cannot add to the home screen.
-  return apple && !/Line\/|Instagram|FBAN|FBAV/.test(navigator.userAgent) ? "apple" : "none";
+  // Browsers inside other apps cannot add to the home screen.
+  return apple && !inApp(navigator.userAgent) ? "apple" : "none";
 };
 
 export function useOffline() {

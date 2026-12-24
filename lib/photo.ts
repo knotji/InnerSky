@@ -1,5 +1,6 @@
 import { COLS, ROWS, tintFrom, type Tint } from "@/lib/colour";
 import type { Reading } from "@/lib/gemini";
+import { drawQr } from "@/lib/qr";
 import { siteName, siteUrl } from "@/lib/site";
 import { wrapThai } from "@/lib/thai";
 
@@ -53,6 +54,7 @@ export async function drawCard(photo: Photo, reading: Reading, date: string): Pr
   const image = await load(photo.src);
   const W = 1080;
   const H = 1920;
+  const QR = 216;
   const make = () => {
     const canvas = document.createElement("canvas");
     canvas.width = W;
@@ -80,14 +82,15 @@ export async function drawCard(photo: Photo, reading: Reading, date: string): Pr
     x.font = font;
     return wrapThai(text, (line) => x.measureText(line).width <= W - 176);
   };
-  // Instagram covers the lowest part of a story, so everything stays above it.
-  for (let size = 84; size >= 40; size -= 2) {
+  // Instagram covers the lowest part of a story, so everything stays above it, and the words stay above the QR code.
+  // Down to 34 px: the longest answer Gemini may give still ends above the code.
+  for (let size = 84; size >= 34; size -= 2) {
     const small = Math.round(size * 0.7);
     const look = lines(reading.look, `400 ${small}px Mali`);
     const heal = lines(reading.heal, `500 ${size}px Mali`);
     const name = lines(reading.name, `500 ${small}px Mali`);
     const height = (name.length + look.length) * small * 1.65 + 26 + heal.length * size * 1.55;
-    if (tall + height > H - 270 && size > 40) continue;
+    if (tall + height > H - 200 - QR - 40 && size > 34) continue;
     let at = tall + small;
     for (const line of name) {
       x.fillText(line, 88, at);
@@ -106,10 +109,15 @@ export async function drawCard(photo: Photo, reading: Reading, date: string): Pr
     }
     break;
   }
+  // The way back to the site is a code to scan, since nobody can tap an address inside a picture.
+  drawQr(x, siteUrl, W - 88 - QR, H - 200 - QR + 8, QR);
+  x.fillStyle = photo.tint.ink;
   x.font = "400 32px Mali";
   x.fillText(date, 88, H - 200);
   x.textAlign = "right";
-  x.fillText(`${siteName} ${new URL(siteUrl).host}`, W - 88, H - 200);
+  x.fillText(new URL(siteUrl).host, W - 88 - QR - 28, H - 200);
+  x.font = "500 38px Mali";
+  x.fillText(siteName, W - 88 - QR - 28, H - 252);
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("No picture"))), "image/jpeg", 0.92)
   );

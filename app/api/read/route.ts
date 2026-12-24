@@ -22,10 +22,12 @@ export async function POST(request: Request) {
   try {
     const answer = await readSky(photo, voice, request.signal);
     wrote.gemini++;
+    wrote.streak = 0;
     count(answer ? "skies" : "not a sky");
     return say(200, answer ?? { isSky: false });
   } catch (error) {
-    if (!request.signal.aborted) (wrote.spare++, count("ready"));
+    // `streak` is how many times in a row Gemini failed just now: it still shows an outage after weeks of good answers.
+    if (!request.signal.aborted) (wrote.spare++, wrote.streak++, count("ready"));
     console.error("[read]", error instanceof Busy ? error.message : `unexpected ${(error as Error)?.name}`);
     return say(503, { problem: "busy" });
   }

@@ -10,6 +10,8 @@ import path from "node:path";
 const PORT = 3412;
 const DEBUG = 9412;
 const url = process.env.WALK_URL ?? `http://127.0.0.1:${PORT}/`;
+// The address the site calls its own, in its tags and in the QR code, wherever it happens to be running.
+const site = "https://innersky.knotji.dev";
 const chrome =
   process.env.CHROME ??
   ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/opt/pw-browsers/chromium"].find((file) => fs.existsSync(file));
@@ -28,7 +30,7 @@ const finish = (code) => {
     process.exit(code);
   }, 500);
 };
-setTimeout(() => (console.log("  FAIL took longer than 110 seconds"), finish(1)), 110_000);
+setTimeout(() => (console.log("  FAIL took longer than 170 seconds"), finish(1)), 170_000);
 
 if (!process.env.WALK_URL) {
   // A server left over from an earlier run would be walked in place of this build, with nobody noticing.
@@ -87,7 +89,15 @@ const choose = async (file) => {
 const key = async (name, code) => (await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code }), await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code }));
 const text = () => page("return document.querySelector('main').innerText");
 const screen = () => page("return document.querySelector('main').className");
-const told = () => until("document.querySelector('h1.told')", 6000);
+// The words arrive phrase by phrase and the buttons after them, so "arrived" means the buttons can be seen.
+const told = async () => (await until("document.querySelector('h1.told')", 6000)) && (await until("getComputedStyle(document.querySelector('main .row')).opacity==='1'", 6000));
+const agent = (userAgent) => send("Emulation.setUserAgentOverride", { userAgent });
+// Reads the QR code in a picture the way a phone would see it on another phone's screen: small, and compressed again.
+const scan = (wide) =>
+  page(`const img=document.querySelector('dialog[open] img');await img.decode();const c=document.createElement('canvas');c.width=${wide};c.height=Math.round(${wide}*img.naturalHeight/img.naturalWidth);
+    const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
+    const again=await createImageBitmap(await new Promise((done)=>c.toBlob(done,'image/jpeg',0.6)));x.drawImage(again,0,0);
+    const d=x.getImageData(0,0,c.width,c.height);return jsQR(d.data,d.width,d.height)?.data??''`);
 // WALK_SHOTS=folder keeps a picture of each screen for a person to look at.
 const shot = async (name) => {
   if (!process.env.WALK_SHOTS) return;
@@ -112,6 +122,7 @@ await send("DOM.enable");
 await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/read*" }] });
 // As inside LINE or Instagram, where sharing a file is not offered and the picture is shown instead.
 await send("Page.addScriptToEvaluateOnNewDocument", { source: "navigator.canShare = () => false" });
+await send("Page.addScriptToEvaluateOnNewDocument", { source: fs.readFileSync("node_modules/jsqr/dist/jsQR.js", "utf8") });
 await size(390, 844);
 
 console.log("headers");
@@ -119,6 +130,21 @@ const head = await fetch(url).then((r) => r.headers);
 for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options", "referrer-policy"]) check(head.has(name), name);
 const html = await fetch(url).then((r) => r.text());
 check(/วันนี้ฟ้าเป็นยังไงบ้าง/.test(html) && !/class="stage early"/.test(html), "the first screen is in the page itself, visible before any script runs");
+
+console.log("what a search engine reads");
+const tag = (source, pattern) => source.match(pattern)?.[1] ?? "";
+const title = tag(html, /<title>([^<]*)<\/title>/);
+const described = tag(html, /<meta name="description" content="([^"]*)"/);
+check(title.startsWith("ฟ้าข้างใน | ") && title.length <= 60, `the title says what the site does, in ${title.length} letters`);
+check(described.length >= 70 && described.length <= 160 && /ท้องฟ้า/.test(described) && /ฮีลใจ/.test(described), `the description is ${described.length} letters and uses the words people search for`);
+const told0 = JSON.parse(tag(html, /<script type="application\/ld\+json">(.*?)<\/script>/s) || "{}");
+check(told0["@type"] === "WebSite" && told0.url === site && told0.name === "ฟ้าข้างใน", "structured data gives the site's name and address");
+check(tag(html, /<link rel="canonical" href="([^"]*)"/).replace(/\/$/, "") === site, "the home page names itself as the one true address");
+const aboutPage = await fetch(new URL("about", url)).then((r) => r.text());
+check(/<h1[^>]*>ฟ้าข้างในคืออะไร<\/h1>/.test(aboutPage) && tag(aboutPage, /<link rel="canonical" href="([^"]*)"/) === `${site}/about` && tag(aboutPage, /<title>([^<]*)<\/title>/) !== title, "the about page has its own heading, title and address");
+const map = await fetch(new URL("sitemap.xml", url)).then((r) => r.text());
+check(map.includes(`<loc>${site}</loc>`) && map.includes(`<loc>${site}/about</loc>`), "the sitemap lists both pages");
+check(/href="\/about"/.test(html), "the home page links to the about page");
 
 console.log("a sky, then home, twice");
 await open();
@@ -140,6 +166,9 @@ await told();
 await until("!document.querySelector('.row .go').disabled", 6000);
 await tap("เก็บภาพนี้ไว้");
 check(await until("document.querySelector('dialog[open] img')", 3000), "the picture opens as a dialog");
+check(await page("return document.querySelector('dialog[open] img').src.startsWith('data:image/jpeg')"), "the picture is in the page itself, which in-app browsers can save from a long press");
+for (const wide of [1080, 360, 270]) check((await scan(wide)) === site, `the QR code in the picture leads to ${site} when the picture is ${wide} px wide`);
+await shot("saved picture");
 await key("Escape", 27);
 check((await until("!document.querySelector('dialog[open]')", 2000)) && (await page("return !!document.querySelector('h1.told')")), "Escape closes it and the sky is still there");
 check(await until("document.activeElement?.innerText==='เก็บภาพนี้ไว้'", 2000), "focus returns to the button that opened it");
@@ -149,6 +178,27 @@ await tap("เก็บภาพนี้ไว้");
 await until("document.querySelector('dialog[open]')", 3000);
 await page("history.back()");
 check((await until("!document.querySelector('dialog[open]')", 2000)) && (await page("return !!document.querySelector('h1.told')")), "the back button closes it too");
+
+console.log("the words arrive in turn");
+await page("history.back()");
+await until("document.querySelector('label.go')", 3000);
+await tap("ดูฟ้าผืนล่าสุด");
+await until("document.querySelector('h1.told')", 3000);
+check(await page("return !document.querySelector('.late')&&!document.querySelector('h1.told .phrase[style]')&&getComputedStyle(document.querySelector('main .row')).visibility==='visible'"), "a sky opened again does not make the reader wait");
+await page("history.back()");
+await until("document.querySelector('label.go')", 3000);
+await choose("public/skies/dusk.jpg");
+await until("document.querySelector('h1.told')", 6000);
+const turns = await page("return [...document.querySelectorAll('h1.told .phrase')].map((e)=>parseFloat(getComputedStyle(e).animationDelay))");
+check(turns.length >= 3 && turns.every((at, index) => !index || at > turns[index - 1]) && turns.at(-1) <= 3.01, `${turns.length} phrases, each later than the one before, the last after ${turns.at(-1)} s`);
+check(await page("const s=getComputedStyle(document.querySelector('.row.late'));return s.opacity<0.5&&s.visibility==='hidden'"), "the buttons wait for the words, and cannot be pressed before they are seen");
+await told();
+await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+check(await page("return [...document.querySelectorAll('h1.told .phrase,.late')].every((e)=>getComputedStyle(e).animationName==='none')"), "with reduced motion everything is simply there");
+await send("Emulation.setEmulatedMedia", { features: [] });
+// Motion coming back starts the arrival once more.
+await told();
+check(await page("const s=getComputedStyle(document.querySelector('.after .tiny'));return parseFloat(s.fontSize)<=13"), "the hotline is in small print");
 
 console.log("the photo on this device");
 await page("document.querySelector('.after').scrollIntoView()");
@@ -168,6 +218,51 @@ await choose("public/skies/night.jpg");
 check(await until("/ยังไม่เห็นฟ้าในรูปนี้/.test(document.querySelector('main').innerText)", 6000), "not a sky: asks for another photo");
 await sound("no sky");
 
+console.log("inside another app");
+const seenIn = async (userAgent, name) => {
+  await agent(userAgent);
+  await open();
+  const leave = await page("const e=document.querySelector('.leave');return e&&{text:e.innerText,href:e.querySelector('a')?.getAttribute('href')??''}");
+  await sound(name);
+  return leave;
+};
+const line = await seenIn("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.9.0", "inside LINE");
+check(/LINE/.test(line?.text ?? "") && /Safari/.test(line?.text ?? "") && /[?&]openExternalBrowser=1/.test(line?.href ?? ""), "inside LINE on an iPhone: says so and offers the way to Safari");
+const insta = await seenIn("Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 Instagram 337.0.0.35.90 Android", "inside Instagram");
+check(/Instagram/.test(insta?.text ?? "") && (insta?.href ?? "").startsWith("intent://"), "inside Instagram on Android: offers the way to the phone's own browser");
+await tap("ก๊อปลิงก์");
+check(await until("/ก๊อปแล้ว/.test(document.querySelector('.leave').innerText)||document.querySelector('.leave .address')", 2000), "the address can be copied, or is shown to copy by hand");
+check(await page("const n=[...document.querySelectorAll('main p.note')].find((p)=>/Gemini/.test(p.innerText)),l=document.querySelector('.leave');return !!n&&n.getBoundingClientRect().top<l.getBoundingClientRect().top"), "the line about Gemini and Google comes before the notice, not pushed down by it");
+await agent("Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36");
+await open();
+check(await page("const e=document.querySelector('.leave');return !!e&&!e.querySelector('a')&&!!e.querySelector('button')"), "inside an unknown Android app: only the address to copy, no link that could end on an error page");
+await agent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148");
+// An iPhone says so through navigator.standalone when the site was opened from its home-screen icon.
+const installed = await send("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator,'standalone',{value:true,configurable:true})" });
+await open();
+check(await page("return navigator.standalone===true&&!document.querySelector('.leave')"), "installed on an iPhone's home screen: no such notice, though the phone names it like an in-app browser");
+await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: installed.identifier });
+await agent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.9.0");
+await size(320, 568);
+await open();
+check(await page("const r=document.querySelector('label.go.phone,label.go').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0"), "320x568 inside an app: the photo button is still on the first screen");
+await shot("inside an app, small phone");
+await size(390, 844);
+await agent("");
+await open();
+check(await page("return !document.querySelector('.leave')"), "a real browser gets no such notice");
+
+console.log("the about page");
+for (const [wide, tall] of [[390, 844], [320, 568]]) {
+  await size(wide, tall);
+  await send("Page.navigate", { url: new URL("about", url).href });
+  await until("document.querySelector('main h1')", 4000);
+  await sound(`about ${wide}`);
+  await page("scrollTo(0,document.body.scrollHeight)");
+  await sound(`about ${wide} lower`);
+}
+await size(390, 844);
+
 console.log("small phone");
 await size(320, 568);
 await open();
@@ -184,7 +279,10 @@ await tap("ยกเลิก");
 check(await until("document.querySelector('label.go')&&!document.querySelector('h1.told')", 3000), "cancel leaves the looking screen at once");
 await choose("public/skies/dusk.jpg");
 const from = Date.now();
-check((await until("document.querySelector('h1.told')", 29000)) && Date.now() - from > 20000 && /หยิบประโยคที่เราเขียนไว้/.test(await text()), `gives a ready-made sentence after ${Math.round((Date.now() - from) / 1000)} s instead of looking forever`);
+const waited = (await until("document.querySelector('h1.told')", 29000)) && Date.now() - from;
+// The line that says the sentence is ready-made comes in after the words.
+await told();
+check(waited > 20000 && /หยิบประโยคที่เราเขียนไว้/.test(await text()), `gives a ready-made sentence after ${Math.round(waited / 1000)} s instead of looking forever`);
 
 check(!errors.length, `no errors in the browser ${[...new Set(errors)].join(" | ")}`);
 console.log(failures.length ? `\n${failures.length} failed` : "\nall passed");
