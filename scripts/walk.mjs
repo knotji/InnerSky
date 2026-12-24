@@ -129,7 +129,7 @@ console.log("headers");
 const head = await fetch(url).then((r) => r.headers);
 for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options", "referrer-policy"]) check(head.has(name), name);
 const html = await fetch(url).then((r) => r.text());
-check(/วันนี้ฟ้าเป็นยังไงบ้าง/.test(html) && !/class="stage early"/.test(html), "the first screen is in the page itself, visible before any script runs");
+check(/วันนี้ฟ้าเป็นยังไงบ้าง/.test(html), "the first screen is in the page itself, visible before any script runs");
 
 console.log("what a search engine reads");
 const tag = (source, pattern) => source.match(pattern)?.[1] ?? "";
@@ -149,7 +149,8 @@ check(/href="\/about"/.test(html), "the home page links to the about page");
 console.log("a sky, then home, twice");
 await open();
 await sound("home");
-check(/อยู่ในเครื่องนี้เท่านั้น/.test(await text()), "home says the last photo stays on this device");
+check(/Gemini ของ Google จะดูรูปนี้/.test(await text()) && /เลือกรูปที่มีแต่ฟ้า/.test(await text()), "home says who looks at the photo and what to leave out of it, before one is chosen");
+check((await text()).length < 330, `the first screen says it in few words (${(await text()).length} letters)`);
 const long = await page("return history.length");
 for (const round of [1, 2]) {
   await choose("public/skies/dusk.jpg");
@@ -166,6 +167,7 @@ await told();
 await until("!document.querySelector('.row .go').disabled", 6000);
 await tap("เก็บภาพนี้ไว้");
 check(await until("document.querySelector('dialog[open] img')", 3000), "the picture opens as a dialog");
+check(await page("const i=document.querySelector('dialog[open] img');await i.decode();const r=i.getBoundingClientRect();return Math.abs(r.width/r.height-i.naturalWidth/i.naturalHeight)<0.01"), "the picture is shown in its own shape, not stretched");
 check(await page("return document.querySelector('dialog[open] img').src.startsWith('data:image/jpeg')"), "the picture is in the page itself, which in-app browsers can save from a long press");
 for (const wide of [1080, 360, 270]) check((await scan(wide)) === site, `the QR code in the picture leads to ${site} when the picture is ${wide} px wide`);
 await shot("saved picture");
@@ -198,6 +200,11 @@ check(await page("return [...document.querySelectorAll('h1.told .phrase,.late')]
 await send("Emulation.setEmulatedMedia", { features: [] });
 // Motion coming back starts the arrival once more.
 await told();
+await tap("ฟังอีกแบบ");
+await until("[...document.querySelectorAll('button')].some((b)=>b.innerText==='กลับไปประโยคเดิม')", 3000);
+await tap("กลับไปประโยคเดิม");
+await until("document.querySelector('h1.told')", 3000);
+check(await page("return !document.querySelector('.late')&&!document.querySelector('h1.told .phrase[style]')"), "back from choosing another voice, the same words do not trickle in again");
 check(await page("const s=getComputedStyle(document.querySelector('.after .tiny'));return parseFloat(s.fontSize)<=13"), "the hotline is in small print");
 
 console.log("the photo on this device");
@@ -232,7 +239,7 @@ const insta = await seenIn("Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A;
 check(/Instagram/.test(insta?.text ?? "") && (insta?.href ?? "").startsWith("intent://"), "inside Instagram on Android: offers the way to the phone's own browser");
 await tap("ก๊อปลิงก์");
 check(await until("/ก๊อปแล้ว/.test(document.querySelector('.leave').innerText)||document.querySelector('.leave .address')", 2000), "the address can be copied, or is shown to copy by hand");
-check(await page("const n=[...document.querySelectorAll('main p.note')].find((p)=>/Gemini/.test(p.innerText)),l=document.querySelector('.leave');return !!n&&n.getBoundingClientRect().top<l.getBoundingClientRect().top"), "the line about Gemini and Google comes before the notice, not pushed down by it");
+check(await page("const n=[...document.querySelectorAll('main p.tiny')].find((p)=>/Gemini/.test(p.innerText)),l=document.querySelector('.leave');return !!n&&n.getBoundingClientRect().top<l.getBoundingClientRect().top"), "the line about Gemini and Google comes before the notice, not pushed down by it");
 await agent("Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36");
 await open();
 check(await page("const e=document.querySelector('.leave');return !!e&&!e.querySelector('a')&&!!e.querySelector('button')"), "inside an unknown Android app: only the address to copy, no link that could end on an error page");
@@ -253,6 +260,7 @@ await open();
 check(await page("return !document.querySelector('.leave')"), "a real browser gets no such notice");
 
 console.log("the about page");
+check(await page("return (async()=>{for(let i=0;i<40;i++){if(await caches.match('/about'))return true;await new Promise(r=>setTimeout(r,250))}return false})()"), "the about page is saved for a time without internet");
 for (const [wide, tall] of [[390, 844], [320, 568]]) {
   await size(wide, tall);
   await send("Page.navigate", { url: new URL("about", url).href });

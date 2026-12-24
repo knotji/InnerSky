@@ -16,7 +16,9 @@ async function keep(response) {
   const cache = await caches.open(CACHE);
   const html = await response.clone().text();
   const before = await (await cache.match("/"))?.text();
-  if (html === before) return;
+  // Unchanged, and every other page is already saved: nothing to do. A page that failed last time gets another try.
+  const missing = (await Promise.all(PAGES.map((path) => cache.match(path)))).some((page) => !page);
+  if (html === before && !missing) return;
   const wanted = [...assetsIn(html), ...SKIES];
   const pages = [];
   for (const path of PAGES) {

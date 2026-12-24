@@ -124,8 +124,15 @@ h1 {
     visibility: hidden;
   }
 }
-.note.none {
-  display: none;
+/* Read aloud, never seen. */
+.hush {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 @keyframes arrive {
   from {
@@ -253,7 +260,12 @@ input[type="file"] {
   height: 1px;
   opacity: 0;
 }
-:is(button, a):focus-visible,
+:is(button, a):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+/* Apart from the rule above: a browser that does not know :has() would otherwise drop both. */
 label:has(input:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
@@ -361,6 +373,9 @@ button:disabled {
   display: flex;
 }
 .sheet img {
+  /* The picture names its own size, so both sides must give way together or it is shown stretched. */
+  width: auto;
+  height: auto;
   min-height: 0;
   max-width: 100%;
   max-height: calc(100svh - 150px);

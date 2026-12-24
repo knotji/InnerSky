@@ -25,7 +25,7 @@ const LEAST_WAIT = 2400;
 const MOST_WAIT = 25_000;
 const WHY = {
   busy: "ตอนนี้ยังดูฟ้าผืนนี้ให้ไม่ได้ เลยหยิบประโยคที่เราเขียนไว้มาให้ก่อน",
-  often: "ตอนนี้มีคนโยนฟ้ามาเยอะ ขอพักสักครู่นะ ระหว่างนี้หยิบประโยคที่เราเขียนไว้มาให้ก่อน",
+  often: "ขอพักดูฟ้าสักครู่นะ ระหว่างนี้หยิบประโยคที่เราเขียนไว้มาให้ก่อน",
   offline: "ตอนนี้ไม่มีเน็ต เลยหยิบประโยคที่เราเขียนไว้มาให้ก่อน"
 };
 
@@ -131,7 +131,8 @@ export default function Sky() {
   /** Every new try stops the one before it, so the photo picked last is the one that gets read. */
   const begin = useCallback(() => {
     asking.current?.abort();
-    if (now.current.phase !== "looking") was.current = now.current;
+    // Words that were already read come back at once, not phrase by phrase again.
+    if (now.current.phase !== "looking") was.current = { ...now.current, slow: false };
     setWord(null);
     return (asking.current = new AbortController());
   }, []);
@@ -240,10 +241,9 @@ export default function Sky() {
     forget();
     home({ text: "ลบออกจากเครื่องแล้ว" });
   };
-  // Always on the page, so a screen reader hears the words when they come.
-  const said = (
-    <p className={word ? "note" : "note none"} role={word?.bad ? "alert" : "status"}>
-      {word?.text}
+  const said = word && (
+    <p className="note" role={word.bad ? "alert" : undefined}>
+      {word.text}
     </p>
   );
 
@@ -268,12 +268,16 @@ export default function Sky() {
       ) : (
         <div className="photo sky" />
       )}
+      {/* Mounted once and never removed, so a screen reader hears "done" lines whichever screen they land on. */}
+      <p className="hush" role="status">
+        {word && !word.bad ? word.text : ""}
+      </p>
       <main ref={main} style={pace}>
         {phase === "home" && (
           <>
             <h1 tabIndex={-1}>{over ? "ปล่อยลงมาได้เลย" : "วันนี้ฟ้าเป็นยังไงบ้าง"}</h1>
             <p className="lead">
-              <Phrases>โยนรูปฟ้าของคุณมา เดี๋ยวเล่าให้ฟังว่าฟ้าผืนนี้เป็นยังไง เผื่อใจจะเบาลงสักนิด</Phrases>
+              <Phrases>โยนรูปฟ้ามา แล้วรับประโยคฮีลใจจากฟ้าผืนนั้น</Phrases>
             </p>
             <div className="row">
               {pick("ถ่ายฟ้าตอนนี้", "go phone", true)}
@@ -287,19 +291,16 @@ export default function Sky() {
                 </button>
               ) : (
                 <button className="quiet" onClick={() => void toss(`/skies/${document.documentElement.dataset.hour ?? "dusk"}.jpg`)}>
-                  ยังไม่มีรูป ลองฟ้าผืนนี้ก่อน
+                  ลองฟ้าผืนนี้ก่อน
                 </button>
               )}
             </div>
             {said}
-            <p className="note">
-              <Phrases>เราไม่เก็บรูปของคุณไว้ที่เรา รูปล่าสุดจะอยู่ในเครื่องนี้เท่านั้น และลบได้เสมอ ส่วน Gemini ของ Google จะช่วยดูรูป ซึ่ง Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้า ไม่ติดหน้าใครนะ</Phrases>
-            </p>
-            {/* After the line about Gemini and Google, which has to be seen before a photo is chosen. */}
-            <Leave />
+            {/* Seen before a photo is chosen: who looks at it, and what to leave out of it. The rest is on the about page. */}
             <p className="tiny">
-              <Link href="/about">ฟ้าข้างในคืออะไร</Link>
+              Gemini ของ Google จะดูรูปนี้ และ Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้านะ <Link href="/about">อ่านเพิ่ม</Link>
             </p>
+            <Leave />
           </>
         )}
 
@@ -337,14 +338,12 @@ export default function Sky() {
             </Keep>
             {said}
             <div className={`after${late}`}>
-              <h2>สิ่งเล็ก ๆ สำหรับวันนี้ ถ้าพอมีแรง</h2>
+              <h2>ลองทำ ถ้าพอมีแรง</h2>
               <p className="step">
                 <Phrases>{told.step}</Phrases>
               </p>
               <Install />
-              <p className="note">
-                <Phrases>{`${told.why ? "ประโยคข้างบนเราเขียนเอง เลือกให้ตามสีของฟ้า" : "ประโยคข้างบน Gemini เขียนจากฟ้าในรูป"} ตั้งใจให้เป็นเพื่อน ไม่ได้ตัดสินว่าคุณเป็นยังไง`}</Phrases>
-              </p>
+              <p className="tiny">{told.why ? "ประโยคนี้เราเขียนเอง เลือกตามสีของฟ้า" : "Gemini ของ Google เขียนประโยคนี้จากฟ้าในรูป"}</p>
               <button className="quiet note" onClick={remove}>
                 ลบฟ้าผืนนี้ออกจากเครื่อง
               </button>
@@ -371,7 +370,7 @@ export default function Sky() {
                 </button>
               ))}
             </div>
-            <button className="quiet" onClick={() => (setWord(null), setView({ ...view, phase: "told" }))}>
+            <button className="quiet" onClick={() => (setWord(null), setView({ ...view, phase: "told", slow: false }))}>
               กลับไปประโยคเดิม
             </button>
             {said}
@@ -446,15 +445,14 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
         if ((error as Error).name === "AbortError") return;
       }
     }
-    const url = URL.createObjectURL(file);
     // Browsers inside LINE and Instagram ignore downloads, so show the picture to press and hold.
     if (touch) {
       // Its own step in the history, so the phone's Back closes the picture and stays on this sky.
       history.pushState({ innersky: { ...(placeOf(history.state) ?? { sky: "told", back: false }), sheet: true } }, "");
       // As text rather than a "blob:" address: browsers inside other apps can save that from a long press more often.
-      URL.revokeObjectURL(url);
       return setShowing(await asData(file));
     }
+    const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
     link.download = file.name;

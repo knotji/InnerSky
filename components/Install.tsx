@@ -44,8 +44,6 @@ export default function Install() {
   if (how === "none") return null;
   return (
     <>
-      <h2>ฟ้าแบบไหนก็โยนมาได้อีกนะ</h2>
-      <p>วางฟ้าข้างในไว้บนหน้าจอหลัก จะได้เปิดทันก่อนแสงหมด</p>
       {how === "ask" ? (
         <button
           className="quiet lit"
@@ -57,7 +55,7 @@ export default function Install() {
           วางไว้บนหน้าจอ
         </button>
       ) : (
-        <p>แตะปุ่มแชร์ในเบราว์เซอร์ แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”</p>
+        <p className="tiny">แตะปุ่มแชร์ แล้วเลือก “เพิ่มไปยังหน้าจอโฮม” จะได้เปิดทันก่อนแสงหมด</p>
       )}
     </>
   );

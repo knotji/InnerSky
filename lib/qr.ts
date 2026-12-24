@@ -17,7 +17,8 @@ type Pen = { fillStyle: unknown; fillRect(x: number, y: number, width: number, h
  */
 export function drawQr(pen: Pen, text: string, left: number, top: number, size: number, dark = "#16181d", plate = "#ffffff") {
   const grid = squares(text);
-  const QUIET = 2;
+  // Three squares of clear edge: the plate is all the margin there is when the ground around it is dark.
+  const QUIET = 3;
   const cell = Math.floor(size / (grid.length + QUIET * 2));
   const inner = cell * grid.length;
   const edge = Math.round((size - inner) / 2);

@@ -1,12 +1,17 @@
 /** Keeps ๆ between the word it repeats and the word it leads to, and stops browsers from splitting พรุ่งนี้, ตัวเอง and ข้างใน in two. */
 export const th = (text: string) => text.replace(/ ๆ( ?)/g, (_, after) => "\u00a0ๆ" + (after && "\u00a0")).replace(/พรุ่งนี้/g, "พรุ่ง\u2060นี้").replace(/(ตัว)(เอง)|(ข้าง)(ใน)/g, (word) => word.replace(/(เอง|ใน)$/, "\u2060$1"));
 
-const words = new Intl.Segmenter("th", { granularity: "word" });
+// Made when first needed, and only where the browser has it: a browser without it must still open the page.
+let words: Intl.Segmenter | undefined;
+const pieces = (text: string) =>
+  typeof Intl.Segmenter === "function"
+    ? Array.from((words ??= new Intl.Segmenter("th", { granularity: "word" })).segment(text), (piece) => piece.segment)
+    : text.split(/(?<= )/);
 
 /** Wraps on Thai word boundaries, so a vowel or tone mark never lands alone on the next line. */
 export function wrapThai(text: string, fits: (line: string) => boolean): string[] {
   const chunks: string[] = [];
-  for (const { segment } of words.segment(th(text))) {
+  for (const segment of pieces(th(text))) {
     if (chunks.length && /^[\u00a0\u2060ๆ”)?!.,]/.test(segment)) chunks[chunks.length - 1] += segment;
     else if (chunks.length && /[\u00a0\u2060“(]$/.test(chunks[chunks.length - 1])) chunks[chunks.length - 1] += segment;
     else chunks.push(segment);

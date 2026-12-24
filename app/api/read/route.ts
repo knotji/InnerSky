@@ -27,7 +27,8 @@ export async function POST(request: Request) {
     return say(200, answer ?? { isSky: false });
   } catch (error) {
     // `streak` is how many times in a row Gemini failed just now: it still shows an outage after weeks of good answers.
-    if (!request.signal.aborted) (wrote.spare++, wrote.streak++, count("ready"));
+    // `failedAt` lets the watch tell a failure that is still going on from one that ended hours ago with nobody visiting since.
+    if (!request.signal.aborted) (wrote.spare++, wrote.streak++, (wrote.failedAt = Date.now()), count("ready"));
     console.error("[read]", error instanceof Busy ? error.message : `unexpected ${(error as Error)?.name}`);
     return say(503, { problem: "busy" });
   }
