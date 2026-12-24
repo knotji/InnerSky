@@ -1,8 +1,9 @@
 /*
  * Opens the app without internet: one copy of "/" and the files it loads. Reading a new sky still needs
- * the server, and photos are never stored here.
+ * the server, and photos are never stored here. Nothing under /api/ passes through this file.
+ * Raise CACHE with every release that changes the page or the three skies, or old phones keep the old ones.
  */
-const CACHE = "innersky-1";
+const CACHE = "innersky-2";
 const PATIENCE = 4000;
 const SKIES = ["/skies/night.jpg", "/skies/dusk.jpg", "/skies/noon.jpg"];
 
@@ -78,7 +79,7 @@ addEventListener("activate", (event) => {
 
 addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== location.origin) return;
+  if (event.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
   if (event.request.mode === "navigate") event.respondWith(open(event, url));
   else if (url.pathname.startsWith("/_next/static/") || SKIES.includes(url.pathname))
     event.respondWith(caches.match(url.pathname).then((file) => file ?? fetch(event.request)));

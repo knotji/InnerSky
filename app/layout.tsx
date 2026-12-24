@@ -21,10 +21,16 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: siteName, description: siteDescription, images: [image] }
 };
 
+// The sky on the first screen follows the visitor's clock, which only the browser knows. This runs before the first paint.
+const hour = `(function(h){document.documentElement.dataset.hour=h<6||h>=19?"night":h<8||h>=16?"dusk":"noon"})(new Date().getHours())`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="th">
-      <body>{children}</body>
+    <html lang="th" suppressHydrationWarning>
+      <body>
+        <script dangerouslySetInnerHTML={{ __html: hour }} />
+        {children}
+      </body>
     </html>
   );
 }
