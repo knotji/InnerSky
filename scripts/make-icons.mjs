@@ -2,7 +2,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
 
-const picture = await loadImage(await readFile("assets/icon.svg"));
+const svg = await readFile("assets/icon.svg", "utf8");
+const picture = await loadImage(Buffer.from(svg));
+// Android may cut a circle out of the middle 80%, so the art is smaller in those files.
+const inCircle = await loadImage(Buffer.from(svg.replace('id="art"', 'id="art" transform="translate(256 256) scale(.8) translate(-256 -256)"')));
 
 // Phones cut their own shape out of the full-bleed files. The rounded ones are shown as they are.
 for (const [file, size, rounded] of [
@@ -13,14 +16,15 @@ for (const [file, size, rounded] of [
   ["app/icon.png", 96, true],
   ["app/apple-icon.png", 180, false]
 ]) {
-  picture.width = picture.height = size;
+  const art = file.includes("maskable") ? inCircle : picture;
+  art.width = art.height = size;
   const canvas = createCanvas(size, size);
   const context = canvas.getContext("2d");
   if (rounded) {
     context.roundRect(0, 0, size, size, size * 0.225);
     context.clip();
   }
-  context.drawImage(picture, 0, 0, size, size);
+  context.drawImage(art, 0, 0, size, size);
   await writeFile(file, canvas.toBuffer("image/png"));
 }
 
