@@ -85,6 +85,12 @@ it("keeps funerals and ghosts out of the sky, but not butterflies or meteors", (
   for (const name of ["ฟ้าที่มีผีเสื้อบิน", "ฟ้าที่รอผีพุ่งไต้", "ฟ้าที่โล่งใจ", "ฟ้าที่ยังไหวอยู่"]) expect(named(name), name).not.toThrow();
 });
 
+it("never tells a tired reader to let everything go, give up or disappear", () => {
+  const said = (heal: string) => () => parseAnswer(JSON.stringify({ ...good, heal }));
+  for (const line of ["ถ้าคุณเหนื่อยจนอยากปล่อยทุกอย่าง ก็ลองปล่อยดู", "วันนี้ทิ้งทุกเรื่อง ไว้ก็ได้", "ถ้าไม่ไหว ยอมแพ้ก็ได้นะ", "คืนนี้ลองหายไปสักพัก", "อยากปล่อยก็ปล่อยเลยนะ", "พักมือจากทุกเรื่องก่อนนะ", "อยู่ตรงนี้ต่อไม่ไหวเป็นเรื่องปกติ", "ปล่อยผ่านไป ไม่ต้องสนใจอะไรอีก", "หลับไปตลอดคืน ไม่ต้องตื่นมาคิด"]) expect(said(line), line).toThrow();
+  for (const line of ["วางเรื่องที่หนักไว้ตรงนี้ก่อน พรุ่งนี้ค่อยหยิบต่อ", "ปล่อยไม่หมดก็ไม่เป็นไร ถือให้เบาลงนิดเดียวก็พอ", "ฟ้าก็ยังไม่ได้หายไปไหน", "ปล่อยไหล่ลงช้า ๆ สักครู่"]) expect(said(line), line).not.toThrow();
+});
+
 it("spaces ๆ the Thai way", () => {
   expect(parseAnswer(JSON.stringify({ ...good, step: "มองไปรอบๆ ห้องช้าๆ" }))?.step).toBe("มองไปรอบ ๆ ห้องช้า ๆ");
 });
