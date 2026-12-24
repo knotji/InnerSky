@@ -15,7 +15,7 @@ type Phase = "home" | "looking" | "told" | "voices" | "nosky";
 const LAST = "innersky.last";
 const LEAST_WAIT = 2400;
 const WHY = {
-  busy: "ตอนนี้ AI ไม่ว่าง เลยหยิบประโยคที่เราเขียนไว้มาให้ก่อน",
+  busy: "ตอนนี้ยังดูฟ้าผืนนี้ให้ไม่ได้ เลยหยิบประโยคที่เราเขียนไว้มาให้ก่อน",
   often: "โยนมาหลายผืนเลย ขอพักสักสิบนาทีนะ ระหว่างนี้หยิบประโยคที่เราเขียนไว้มาให้ก่อน",
   offline: "ตอนนี้ไม่มีเน็ต เลยหยิบประโยคที่เราเขียนไว้มาให้ก่อน"
 };
@@ -224,7 +224,7 @@ export default function Sky() {
               </p>
             )}
             <p className="note">
-              <Phrases>เราไม่เก็บรูปของคุณ แต่จะส่งให้ AI ของ Google ช่วยดู ซึ่ง Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้า ไม่ติดหน้าใครนะ</Phrases>
+              <Phrases>เราไม่เก็บรูปของคุณ แต่จะส่งให้ Gemini ของ Google ช่วยดู ซึ่ง Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้า ไม่ติดหน้าใครนะ</Phrases>
             </p>
           </>
         )}
@@ -248,7 +248,7 @@ export default function Sky() {
             <Keep key={told.heal} photo={photo} told={told} date={dateOf(day)}>
               {told.why ? (
                 <button className="quiet" onClick={() => void ask(photo, voice)}>
-                  ให้ AI ลองดูอีกครั้ง
+                  ลองดูฟ้าอีกครั้ง
                 </button>
               ) : (
                 <button className="quiet" onClick={() => setPhase("voices")}>
@@ -273,7 +273,7 @@ export default function Sky() {
                 <Phrases>สายด่วนสุขภาพจิต ฟรี ทั้งวันทั้งคืน</Phrases>
               </p>
               <p className="note">
-                <Phrases>{`${told.why ? "ประโยคข้างบนเราเขียนเอง เลือกให้ตามสีของฟ้า" : "ประโยคข้างบน AI เขียนจากฟ้าในรูป"} ตั้งใจให้เป็นเพื่อน ไม่ได้ตัดสินว่าคุณเป็นยังไง`}</Phrases>
+                <Phrases>{`${told.why ? "ประโยคข้างบนเราเขียนเอง เลือกให้ตามสีของฟ้า" : "ประโยคข้างบน Gemini เขียนจากฟ้าในรูป"} ตั้งใจให้เป็นเพื่อน ไม่ได้ตัดสินว่าคุณเป็นยังไง`}</Phrases>
               </p>
             </div>
           </>
