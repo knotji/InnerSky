@@ -125,6 +125,13 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: "navigator.canShar
 await send("Page.addScriptToEvaluateOnNewDocument", { source: fs.readFileSync("node_modules/jsqr/dist/jsQR.js", "utf8") });
 await size(390, 844);
 
+if (!process.env.WALK_URL) {
+  console.log("older phones");
+  // One look-behind in a file sent to the browser stops iPhones before iOS 16.4 from reading that whole file.
+  const files = fs.readdirSync(".next/static", { recursive: true }).filter((file) => String(file).endsWith(".js"));
+  const bad = files.filter((file) => /\(\?<[=!]/.test(fs.readFileSync(path.join(".next/static", String(file)), "utf8")));
+  check(files.length > 3 && !bad.length, `no look-behind pattern in the ${files.length} files sent to the browser${bad.length ? `: ${bad.join(", ")}` : ""}`);
+}
 console.log("headers");
 const head = await fetch(url).then((r) => r.headers);
 for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options", "referrer-policy"]) check(head.has(name), name);
@@ -205,7 +212,7 @@ await until("[...document.querySelectorAll('button')].some((b)=>b.innerText==='�
 await tap("กลับไปประโยคเดิม");
 await until("document.querySelector('h1.told')", 3000);
 check(await page("return !document.querySelector('.late')&&!document.querySelector('h1.told .phrase[style]')"), "back from choosing another voice, the same words do not trickle in again");
-check(await page("const s=getComputedStyle(document.querySelector('.after .tiny'));return parseFloat(s.fontSize)<=13"), "the hotline is in small print");
+check(await page("const t=[...document.querySelectorAll('.after .tiny')].find((p)=>p.querySelector('a[href=\"tel:1323\"]'));return !!t&&parseFloat(getComputedStyle(t).fontSize)<=13"), "the hotline is in small print, and still a number to tap");
 
 console.log("the photo on this device");
 await page("document.querySelector('.after').scrollIntoView()");

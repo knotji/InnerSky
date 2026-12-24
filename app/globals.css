@@ -377,6 +377,8 @@ button:disabled {
   width: auto;
   height: auto;
   min-height: 0;
+  /* If a long caption squeezes the box after all, the picture is fitted inside it, never pulled out of shape. */
+  object-fit: contain;
   max-width: 100%;
   max-height: calc(100svh - 150px);
   border-radius: 6px;

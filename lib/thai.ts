@@ -2,11 +2,13 @@
 export const th = (text: string) => text.replace(/ ๆ( ?)/g, (_, after) => "\u00a0ๆ" + (after && "\u00a0")).replace(/พรุ่งนี้/g, "พรุ่ง\u2060นี้").replace(/(ตัว)(เอง)|(ข้าง)(ใน)/g, (word) => word.replace(/(เอง|ใน)$/, "\u2060$1"));
 
 // Made when first needed, and only where the browser has it: a browser without it must still open the page.
+// The spare way keeps each word with the spaces after it. No look-behind: iPhones before iOS 16.4 refuse a whole
+// file over one, even on a line they never run.
 let words: Intl.Segmenter | undefined;
 const pieces = (text: string) =>
   typeof Intl.Segmenter === "function"
     ? Array.from((words ??= new Intl.Segmenter("th", { granularity: "word" })).segment(text), (piece) => piece.segment)
-    : text.split(/(?<= )/);
+    : (text.match(/[^ ]+ *| +/g) ?? []);
 
 /** Wraps on Thai word boundaries, so a vowel or tone mark never lands alone on the next line. */
 export function wrapThai(text: string, fits: (line: string) => boolean): string[] {

@@ -20,4 +20,4 @@ jobs:
             sleep 30
           done
           echo "$body"
-          echo "$body" | jq -e '.ok and (((.wrote.streak // 0) < 5) or ((now * 1000 - (.wrote.failedAt // 0)) > 5400000)) and ((.wrote.spare < 5) or (.wrote.spare <= .wrote.gemini))'
+          echo "$body" | jq -e '.ok and (((now * 1000 - (.wrote.failedAt // (now * 1000))) > 5400000) or (((.wrote.streak // 0) < 5) and ((.wrote.spare < 5) or (.wrote.spare <= .wrote.gemini))))'
