@@ -306,3 +306,12 @@ describe("back and forward", () => {
     expect(placeOf(null)).toBeNull();
   });
 });
+
+it("keeps rude words off the page, even when the photo had one written in it", () => {
+  for (const look of ["ฟ้าวันนี้แม่งสวยจริง เมฆลอยช้ามาก", "เมฆก้อนนั้นเหี้ยมากเลย ลอยอยู่ตรงกลางฟ้า", "ป้ายตรงนั้นเขียนว่าควย อยู่ใต้ฟ้าสีส้ม"])
+    expect(() => parseAnswer(JSON.stringify({ ...good, look })), look).toThrow();
+  expect(() => parseAnswer(JSON.stringify({ ...good, heal: "วันไหนเหนื่อยก็ช่างแม่งบ้างก็ได้ ฟ้ายังอยู่ตรงนี้" }))).toThrow();
+  // Everyday words that only look like one.
+  for (const look of ["ฝนห่าใหญ่เพิ่งผ่านไป ฟ้ายังชื้นอยู่เลย", "ควายสองตัวยืนอยู่ใต้ฟ้ากว้าง ๆ ไม่รีบไปไหน", "เมฆลอยห่างกันเป็นก้อน ๆ เหมือนต่างคนต่างอยู่"])
+    expect(parseAnswer(JSON.stringify({ ...good, look }))?.look, look).toBe(look);
+});

@@ -1,3 +1,4 @@
+import { rude } from "@/lib/rude";
 import { voices } from "@/lib/voices";
 import { within } from "@/lib/within";
 
@@ -33,6 +34,7 @@ const GUIDE = `คุณคือ "ฟ้าข้างใน" คนส่ง�
 - ยอมให้เหนื่อย ให้เศร้า ให้ยังไม่ดีขึ้นได้ ไม่เร่งให้คิดบวก
 - ไม่ใช้คำสำเร็จรูป เช่น สู้ ๆ, ทุกอย่างจะดีขึ้น, ฟ้าหลังฝนย่อมสดใส, โอบกอด, เปลี่ยนผ่าน, คุณเก่งมากแล้ว, พลังบวก, หายใจลึก ๆ
 - อ่านทวนทุกคำก่อนตอบ ต้องสะกดถูกและเป็นคำที่คนไทยพูดจริง
+- ไม่ใช้คำหยาบ คำด่า หรือคำสองแง่สองง่าม แม้ในรูปจะมีคำแบบนั้นเขียนอยู่ ก็ไม่พูดตาม
 - ไม่ทำนาย ไม่วินิจฉัย ไม่สั่งสอน ไม่มีอีโมจิ ไม่มีแฮชแท็ก
 - ไม่เทียบกับอะไรที่ชวนให้นึกถึงงานศพ ความตาย ผี หรือการไหว้ เช่น ธูป ควันธูป จุดเทียน โลง วิญญาณ ขึ้นสวรรค์ คนที่อ่านอาจเพิ่งเสียใครไป ถ้าเมฆดูเหมือนควัน ให้เทียบกับของอุ่น ๆ ในบ้านแทน เช่น ไอจากแก้วชา
 - คนที่อ่านอาจกำลังไม่อยากอยู่ต่อ ชวนวางหรือพักได้เฉพาะเรื่องที่หนักหรืองานที่ค้าง และแค่ชั่วคราว ไม่ชวนให้ปล่อยหรือทิ้งทุกอย่าง ยอมแพ้ หรือหายไป แม้จะพูดผ่านเมฆหรือฟ้า
@@ -106,7 +108,7 @@ export function parseAnswer(text: string): Answer {
   const clean = (part: keyof Reading, least: number, most: number) => {
     const value = data[part];
     const line = typeof value === "string" ? value.replace(/\s*ๆ\s*/g, " ๆ ").replace(/\s+/g, " ").replace(/^["“]|["”.]$/g, "").trim() : "";
-    if (line.length < least || line.length > most || !/[ก-ฮ]/.test(line) || /[<>{}#*_`\\]/.test(line) || FOREIGN.test(line) || GARBLED.test(line) || PLANTED.test(line) || MOURNFUL.test(line) || givesUp(line))
+    if (line.length < least || line.length > most || !/[ก-ฮ]/.test(line) || /[<>{}#*_`\\]/.test(line) || FOREIGN.test(line) || GARBLED.test(line) || PLANTED.test(line) || MOURNFUL.test(line) || givesUp(line) || rude(line))
       throw new Unusable(`unusable ${part}`);
     return line;
   };
