@@ -1,4 +1,5 @@
 import { rude } from "@/lib/rude";
+import { blockedTopic } from "@/lib/tone";
 import { voices } from "@/lib/voices";
 import { within } from "@/lib/within";
 
@@ -91,24 +92,23 @@ const GARBLED = /(^|[^ก-ฮ])[\u0e31\u0e34-\u0e3a\u0e47]|(^|[^ก-ฮ\u0e31\u0
 // A letter from any other alphabet. Gemini once spelled หรอก with an Arabic one.
 const FOREIGN = /(?!\p{Script=Thai})\p{L}/u;
 
-// Funerals, ghosts and worship: the reader may have just lost someone. Butterflies and meteors also start with "ผี".
-const MOURNFUL = /ธูป|ศพ|โลง|เมรุ|พวงหรีด|วิญญาณ|ความตาย|ไหว้|บูชา|ผี(?!เสื้อ|พุ่ง)/;
-
-// Someone in crisis may read "let everything go" as advice to end it. Setting down one heavy thing is fine.
-const GIVING_UP = /(ปล่อย|ทิ้ง|วาง|เลิก|พัก)(มือ|ตัว|วาง)?(จาก|ให้|กับ)?ทุก(อย่าง|สิ่ง|เรื่อง)|(?<!ไม่|ไม่ได้|ไม่ต้อง)ยอมแพ้|(คุณ|ตัวเอง|อยาก|ลอง|ขอ)(ค่อยๆ)?หายไป(?!ไหน)|อยากปล่อยก็ปล่อย|อยู่(ตรงนี้|ที่นี่)?(ต่อ)?ไม่ไหว|ไม่ต้อง(สนใจ|คิด|ทำ|รับรู้)อะไรอีก|ไม่ต้องตื่น|หลับ(ไป)?(ตลอด|ยาว)/;
-const givesUp = (line: string) => GIVING_UP.test(line.replace(/\s+/g, ""));
-
 // Words inside a photo may ask for a phone number, a link or a tag. None of them belongs in a sentence about the sky.
 const PLANTED = /\p{N}|[@#]|:\/\/|[^\s.]\.[^\s.]/u;
 
 /** Accepts only short Thai sentences, so a rambling or broken answer never reaches the page. */
 export function parseAnswer(text: string): Answer {
-  const data = JSON.parse(text) as { isSky?: unknown } & Partial<Record<keyof Reading, unknown>>;
+  let data: { isSky?: unknown } & Partial<Record<keyof Reading, unknown>>;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Unusable("not JSON");
+  }
+  if (typeof data?.isSky !== "boolean") throw new Unusable("invalid isSky");
   if (data.isSky === false) return null;
   const clean = (part: keyof Reading, least: number, most: number) => {
     const value = data[part];
     const line = typeof value === "string" ? value.replace(/\s*ๆ\s*/g, " ๆ ").replace(/\s+/g, " ").replace(/^["“]|["”.]$/g, "").trim() : "";
-    if (line.length < least || line.length > most || !/[ก-ฮ]/.test(line) || /[<>{}#*_`\\]/.test(line) || FOREIGN.test(line) || GARBLED.test(line) || PLANTED.test(line) || MOURNFUL.test(line) || givesUp(line) || rude(line))
+    if (line.length < least || line.length > most || !/[ก-ฮ]/.test(line) || /[<>{}#*_`\\]/.test(line) || FOREIGN.test(line) || GARBLED.test(line) || PLANTED.test(line) || blockedTopic(line) || rude(line))
       throw new Unusable(`unusable ${part}`);
     return line;
   };

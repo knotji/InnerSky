@@ -194,6 +194,13 @@ h1 {
   padding: 15px 10px;
   margin: 0 -10px;
 }
+.privacy {
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+.choosing .lead {
+  margin-bottom: 10px;
+}
 .leave {
   margin: 14px 0 2px;
   max-width: 34em;
@@ -370,6 +377,7 @@ button:disabled {
   color: var(--ink);
 }
 .sheet[open] {
+  z-index: 10;
   display: flex;
 }
 .sheet img {
@@ -389,8 +397,19 @@ button:disabled {
   .photo {
     height: 34svh;
   }
-  .lead {
-    margin-bottom: 10px;
+  .choosing .photo {
+    height: 30svh;
+  }
+}
+@media (max-height: 430px) and (max-width: 899px) and (orientation: landscape) {
+  .choosing .photo {
+    height: 14svh;
+  }
+  .choosing h1 {
+    font-size: 28px;
+  }
+  .choosing .lead {
+    margin: 4px 0 8px;
   }
 }
 @media (min-width: 900px) {

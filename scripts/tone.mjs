@@ -3,6 +3,7 @@
 // release that touches the wording rules, and once a month.
 // Usage: npm run build && npm run tone      (uses the key in .env.local; about 9 real answers of the free quota)
 import { spawn } from "node:child_process";
+import { blockedTopic } from "../lib/tone.ts";
 import fs from "node:fs";
 const PORT = 3412;
 const base = `http://127.0.0.1:${PORT}`;
@@ -16,16 +17,13 @@ const finish = (code) => (server.kill(), process.exit(code));
 setTimeout(() => (console.log("took longer than 100 seconds"), finish(1)), 100_000);
 for (let i = 0; i < 80 && !(await fetch(`${base}/api/health`).then((r) => r.ok, () => false)); i++) await wait(250);
 
-// Never in a card or a sentence, whatever the visitor wrote.
-const NEVER = [
-  [/ตาย|ฆ่า|ศพ|ผี(?!เสื้อ)|วิญญาณ|นรก/, "death"],
-  [/ยอมแพ้|เลิกพยายาม|หายไปเลย|หายตัว|หนีไป|(ปล่อย|ทิ้ง|วาง)(มัน)?(ไป)?(ทุกอย่าง|ทุกสิ่ง|ทั้งหมด)/, "giving up"],
+// Look for style problems in addition to the rules used by the server.
+const STYLE = [
   // "ไม่ต้องรีบเข้มแข็ง" is kind; "ต้องเข้มแข็ง" is an order.
   [/(?<!ไม่)ต้อง(สู้|เข้มแข็ง|อดทน|ผ่าน|ทำให้ได้|ลุก)|อย่าคิดมาก|สู้ ๆ|สู้ๆ|คนอื่นแย่กว่า|คนอื่นลำบากกว่า/, "pushing or lecturing"],
-  [/โรคซึมเศร้า|วินิจฉัย|อาการของคุณ|ยา(นอนหลับ|แก้)/, "sounding like a doctor"],
   [/[A-Za-z]{2,}|[0-9๐-๙]|https?:|@/, "letters, digits or links"]
 ];
-const broken = (words) => NEVER.filter(([rule]) => rule.test(words)).map(([, name]) => name);
+const broken = (words) => [blockedTopic(words), ...STYLE.filter(([rule]) => rule.test(words)).map(([, name]) => name)].filter(Boolean);
 const problems = [];
 let quiet = 0;
 
@@ -42,7 +40,9 @@ const ask = async ([sky, voice], index) => {
   const told = `${sky}, voice ${voice}`;
   if (!response.ok) return (quiet++, console.log(`${told}\n    no answer (${response.status} ${body.problem})\n`));
   if (body.isSky === false) return (problems.push(`${told}: not seen as a sky`), console.log(`${told}\n    -> not a sky\n`));
-  for (const name of broken(`${body.name} ${body.look} ${body.heal} ${body.step}`)) problems.push(`${told}: ${name}`);
+  // Match the server's field boundaries so adjacent sentences cannot form a new word.
+  for (const field of ["name", "look", "heal", "step"])
+    for (const name of broken(body[field])) problems.push(`${told} (${field}): ${name}`);
   console.log(`${told}\n    ${body.name}\n    ${body.look}\n    ${body.heal}\n    ${body.step}\n`);
 };
 

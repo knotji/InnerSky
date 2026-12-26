@@ -83,28 +83,29 @@ export async function drawCard(photo: Photo, reading: Reading, date: string): Pr
     return wrapThai(text, (line) => x.measureText(line).width <= W - 176);
   };
   // Instagram covers the lowest part of a story, so everything stays above it, and the words stay above the QR code.
-  // Down to 34 px: the longest answer Gemini may give still ends above the code.
-  for (let size = 84; size >= 34; size -= 2) {
+  // Leave room for the extra lines when a browser has no Thai word segmentation.
+  const smallest = 24;
+  for (let size = 84; size >= smallest; size -= 2) {
     const small = Math.round(size * 0.7);
     const look = lines(reading.look, `400 ${small}px Mali`);
     const heal = lines(reading.heal, `500 ${size}px Mali`);
     const name = lines(reading.name, `500 ${small}px Mali`);
     const height = (name.length + look.length) * small * 1.65 + 26 + heal.length * size * 1.55;
-    if (tall + height > H - 200 - QR - 40 && size > 34) continue;
+    if (tall + height > H - 200 - QR - 40 && size > smallest) continue;
     let at = tall + small;
     for (const line of name) {
-      x.fillText(line, 88, at);
+      x.fillText(line, 88, at, W - 176);
       at += small * 1.65;
     }
     x.font = `400 ${small}px Mali`;
     for (const line of look) {
-      x.fillText(line, 88, at);
+      x.fillText(line, 88, at, W - 176);
       at += small * 1.65;
     }
     at += 26 + (size - small);
     x.font = `500 ${size}px Mali`;
     for (const line of heal) {
-      x.fillText(line, 88, at);
+      x.fillText(line, 88, at, W - 176);
       at += size * 1.55;
     }
     break;

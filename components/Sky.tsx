@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Install, { useOffline } from "@/components/Install";
 import Leave, { useInApp } from "@/components/Leave";
+import { closeDialog, openDialog } from "@/lib/dialog";
 import { asData } from "@/lib/inapp";
-import { forget, keep, read, type Kept, type Told } from "@/lib/last";
+import { KEPT_FOR, LAST, forget, keep, read, sameSky, stale, type Kept, type Told } from "@/lib/last";
 import { drawCard, forAi, open, type Photo } from "@/lib/photo";
 import { landing, placeOf, type Place } from "@/lib/place";
 import { spare } from "@/lib/spare";
@@ -15,7 +16,7 @@ import { within } from "@/lib/within";
 
 type Phase = "home" | "looking" | "told" | "voices" | "nosky";
 /** `slow` marks words that have just been written: only those arrive phrase by phrase. */
-type View = { phase: Phase; photo: Photo | null; told: Told | null; voice: number; day: number; slow?: boolean };
+type View = { phase: Phase; photo: Photo | null; told: Told | null; voice: number; day: number; slow?: boolean; saved?: Kept };
 /** One line under the buttons: something went wrong (`bad`), or something was done. */
 type Word = { text: string; bad?: boolean } | null;
 
@@ -64,7 +65,7 @@ const tell = (what: string, once = true) => {
 
 export default function Sky() {
   const [view, setView] = useState(START);
-  const [last, setLast] = useState<Kept | null>(null);
+  const [hasLast, setHasLast] = useState(false);
   const [word, setWord] = useState<Word>(null);
   const [over, setOver] = useState(false);
   const now = useRef(view);
@@ -73,6 +74,7 @@ export default function Sky() {
   const leaving = useRef(false);
   const asking = useRef<AbortController | null>(null);
   const main = useRef<HTMLElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
   const { phase, photo, told, voice, day, slow } = view;
   useOffline();
 
@@ -81,14 +83,16 @@ export default function Sky() {
   }, [view]);
   useEffect(() => tell("open"), []);
 
-  const show = useCallback((kept: Kept, slow = false) => setView({ phase: "told", ...kept, slow }), []);
+  const show = useCallback((kept: Kept, slow = false, stored = true) => {
+    setView({ ...kept, phase: "told", slow, saved: stored ? kept : undefined });
+  }, []);
 
   // Runs when the page opens and on every step back or forward, so Back leads home and a refresh keeps the words.
   const follow = useCallback((step?: PopStateEvent) => {
     if (step) leaving.current = false;
     const place = placeOf(history.state);
     // Still on the same sky: only the saved picture on top of it was closed.
-    if (location.hash === "#sky" && now.current.phase !== "home" && !place?.sheet) return;
+    if (location.hash === "#sky" && now.current.phase !== "home" && !place?.sheet && (!now.current.saved || read())) return;
     asking.current?.abort();
     const kept = read();
     const to = landing(location.hash, !!kept, place);
@@ -99,17 +103,20 @@ export default function Sky() {
       return;
     }
     if (to === "tidy") history.replaceState(null, "", homeUrl());
-    setLast(kept);
+    setHasLast(!!kept);
     setWord(arriving.current);
     arriving.current = null;
     if (to === "sky" && kept) show(kept);
-    else setView((seen) => ({ ...seen, phase: "home" }));
+    else setView(START);
   }, [show]);
 
   useEffect(() => {
     follow();
     addEventListener("popstate", follow);
-    return () => removeEventListener("popstate", follow);
+    return () => {
+      removeEventListener("popstate", follow);
+      asking.current?.abort();
+    };
   }, [follow]);
 
   useEffect(() => {
@@ -121,12 +128,64 @@ export default function Sky() {
   const home = useCallback(
     (say: Word = null) => {
       arriving.current = say;
-      if (placeOf(history.state)?.back) return history.back();
+      const place = placeOf(history.state);
+      if (place?.sheet) return history.go(place.back ? -2 : -1);
+      if (place?.back) return history.back();
       history.replaceState(null, "", homeUrl());
       follow();
     },
     [follow]
   );
+
+  // Hide both the reading and any picture on top of it immediately, before the history traversal.
+  const discard = useCallback(() => {
+    asking.current?.abort();
+    was.current = START;
+    now.current = START;
+    setView(START);
+    home();
+  }, [home]);
+
+  // A tab may have been asleep while a different tab replaced or removed the photo.
+  // Only the availability of the last sky is remembered on the home screen.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const sync = () => {
+      clearTimeout(timer);
+      const latest = read();
+      setHasLast(!!latest);
+      const { saved, phase } = now.current;
+      if (saved && (!latest || stale(saved.day) || (phase === "looking" && !sameSky(latest, saved)))) return discard();
+      // Thirty days exceeds the browser timer limit. Recheck at most a day at a time.
+      const sky = saved ?? latest;
+      if (sky) timer = setTimeout(sync, Math.min(86_400_000, Math.max(1, sky.day + KEPT_FOR - Date.now())));
+    };
+    const changed = (event: StorageEvent) => {
+      if (event.key === LAST || event.key === null) sync();
+    };
+    const resume = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    sync();
+    addEventListener("storage", changed);
+    addEventListener("pageshow", sync);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("storage", changed);
+      removeEventListener("pageshow", sync);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [discard, view.saved]);
+
+  const openLast = () => {
+    const latest = read();
+    setHasLast(!!latest);
+    if (!latest) return setWord({ text: "ไม่พบฟ้าผืนล่าสุดในเครื่องแล้ว" });
+    setWord(null);
+    mark("told");
+    show(latest);
+  };
 
   /** Every new try stops the one before it, so the photo picked last is the one that gets read. */
   const begin = useCallback(() => {
@@ -141,8 +200,8 @@ export default function Sky() {
   const restore = useCallback(
     (say: Word = null) => {
       asking.current?.abort();
-      if (was.current.phase === "home") return home(say);
-      mark(was.current.phase === "nosky" ? "pending" : "told");
+      if (was.current.phase === "home" || (was.current.saved && !sameSky(read(), was.current.saved))) return home(say);
+      mark(was.current.saved ? "told" : "pending");
       setWord(say);
       setView(was.current);
     },
@@ -150,8 +209,9 @@ export default function Sky() {
   );
 
   const ask = useCallback(
-    async (from: Photo, how: number, stop = begin()) => {
-      setView({ phase: "looking", photo: from, told: null, voice: how, day: 0 });
+    async (from: Photo, how: number, source?: Kept, stop = begin()) => {
+      if (source && !sameSky(read(), source)) return discard();
+      setView({ phase: "looking", photo: from, told: null, voice: how, day: 0, saved: source });
       const settle = new Promise((resolve) => setTimeout(resolve, LEAST_WAIT));
       const wait = within(MOST_WAIT, stop.signal);
       let answer: Told | null;
@@ -160,10 +220,14 @@ export default function Sky() {
         return { ...lines[Math.floor(Math.random() * lines.length)], why };
       };
       try {
+        const image = await forAi(from);
+        if (stop.signal.aborted) return;
+        // Conversion may outlive the source. Never send an expired or removed photo again.
+        if (source && !sameSky(read(), source)) return discard();
         const response = await fetch(`/api/read?voice=${how}`, {
           method: "POST",
           headers: { "Content-Type": "image/jpeg" },
-          body: await forAi(from),
+          body: image,
           signal: wait.signal
         });
         const body = await response.json();
@@ -175,13 +239,20 @@ export default function Sky() {
       }
       await settle;
       if (stop.signal.aborted) return;
-      mark(answer ? "told" : "pending");
-      if (!answer) return setView((seen) => ({ ...seen, phase: "nosky" }));
-      const kept = { photo: from, told: answer, voice: how, day: Date.now() };
-      keep(kept);
-      show(kept, true);
+      if (source && !sameSky(read(), source)) return discard();
+      if (!answer) {
+        mark("pending");
+        return setView((seen) => ({ ...seen, phase: "nosky" }));
+      }
+      const id = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
+      const kept = { id, photo: from, told: answer, voice: how, day: Date.now() };
+      const stored = await keep(kept, stop.signal, source);
+      if (stop.signal.aborted) return;
+      if (!stored && source && !sameSky(read(), source)) return discard();
+      mark(stored ? "told" : "pending");
+      show(kept, true, stored);
     },
-    [begin, show]
+    [begin, discard, show]
   );
 
   // The looking screen comes first, on the home sky, because a large photo can take a while to open.
@@ -192,7 +263,7 @@ export default function Sky() {
       setView({ ...START, phase: "looking" });
       try {
         const next = await open(src);
-        if (!stop.signal.aborted) await ask(next, 0, stop);
+        if (!stop.signal.aborted) await ask(next, 0, undefined, stop);
       } catch {
         if (!stop.signal.aborted) restore({ text: "รูปนี้เปิดไม่ได้ ลองเลือกอีกใบนะ แบบ jpg หรือ png", bad: true });
       }
@@ -200,21 +271,32 @@ export default function Sky() {
     [ask, begin, restore]
   );
 
+  // Never upload a drop on another screen or while the disclosure is outside the viewport.
+  const canChoose = useCallback(() => {
+    const note = notice.current;
+    if (!note) return false;
+    const box = note.getBoundingClientRect();
+    if (box.height > 0 && box.top >= 0 && box.bottom <= innerHeight) return true;
+    note.scrollIntoView({ block: "center" });
+    setWord({ text: "อ่านเรื่องรูปด้านบน แล้วเลือกรูปหรือวางอีกครั้งนะ" });
+    return false;
+  }, []);
+
   const take = useCallback(
     async (file?: File | null) => {
-      if (!file) return;
+      if (!file || !canChoose()) return;
       const src = URL.createObjectURL(file);
       await toss(src);
       URL.revokeObjectURL(src);
     },
-    [toss]
+    [toss, canChoose]
   );
 
   useEffect(() => {
     const drag = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
-      setOver(event.type === "dragover");
+      setOver(event.type === "dragover" && !!notice.current);
       if (event.type === "drop") void take(event.dataTransfer.files[0]);
     };
     const names = ["dragover", "dragleave", "drop"] as const;
@@ -222,13 +304,22 @@ export default function Sky() {
     return () => names.forEach((name) => removeEventListener(name, drag));
   }, [take]);
 
+  const privacy = (
+    <p className="tiny privacy" ref={notice} id="privacy">
+      Gemini ของ Google จะดูรูปนี้ และ Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้านะ <Link href="/about">อ่านเพิ่ม</Link>
+    </p>
+  );
   const pick = (label: string, className: string, camera = false) => (
     <label className={className}>
       {label}
       <input
         type="file"
         accept="image/*"
+        aria-describedby="privacy"
         capture={camera ? "environment" : undefined}
+        onClick={(event) => {
+          if (!canChoose()) event.preventDefault();
+        }}
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -237,9 +328,12 @@ export default function Sky() {
       />
     </label>
   );
-  const remove = () => {
-    forget();
-    home({ text: "ลบออกจากเครื่องแล้ว" });
+  const remove = async () => {
+    if (!view.saved) return;
+    const result = await forget(view.saved);
+    if (now.current !== view) return;
+    if (result === "failed") return setWord({ text: "ลบรูปจากเครื่องไม่สำเร็จ ลองอีกครั้งนะ", bad: true });
+    home({ text: result === "removed" ? "ลบออกจากเครื่องแล้ว" : "ฟ้าผืนนี้ไม่ได้อยู่ในเครื่องแล้ว" });
   };
   const said = word && (
     <p className="note" role={word.bad ? "alert" : undefined}>
@@ -259,7 +353,7 @@ export default function Sky() {
   const pace = phase === "told" && told && slow ? ({ "--end": turns, "--step": `${Math.min(0.42, 3 / turns).toFixed(3)}s` } as CSSProperties) : undefined;
 
   return (
-    <div className="stage" style={wear as CSSProperties}>
+    <div className={phase === "home" || phase === "nosky" ? "stage choosing" : "stage"} style={wear as CSSProperties}>
       {sky ? (
         <div className="photo">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -279,14 +373,15 @@ export default function Sky() {
             <p className="lead">
               <Phrases>โยนรูปฟ้ามา แล้วรับประโยคฮีลใจจากฟ้าผืนนั้น</Phrases>
             </p>
+            {privacy}
             <div className="row">
               {pick("ถ่ายฟ้าตอนนี้", "go phone", true)}
               {pick("เลือกรูปฟ้า", "quiet phone")}
               {pick("เลือกรูปฟ้า", "go desk")}
             </div>
             <div className="row">
-              {last ? (
-                <button className="quiet" onClick={() => (setWord(null), mark("told"), show(last))}>
+              {hasLast ? (
+                <button className="quiet" onClick={openLast}>
                   ดูฟ้าผืนล่าสุด
                 </button>
               ) : (
@@ -296,10 +391,6 @@ export default function Sky() {
               )}
             </div>
             {said}
-            {/* Seen before a photo is chosen: who looks at it, and what to leave out of it. The rest is on the about page. */}
-            <p className="tiny">
-              Gemini ของ Google จะดูรูปนี้ และ Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้านะ <Link href="/about">อ่านเพิ่ม</Link>
-            </p>
             <Leave />
           </>
         )}
@@ -319,12 +410,14 @@ export default function Sky() {
                 <Phrases from={slow ? healAt : undefined}>{told.heal}</Phrases>
               </span>
             </h1>
-            {told.why && <p className={`note${late}`}>
+            {told.why && (
+              <p className={`note${late}`}>
                 <Phrases>{WHY[told.why]}</Phrases>
-              </p>}
+              </p>
+            )}
             <Keep key={told.heal} photo={photo} told={told} date={dateOf(day)} late={late}>
               {told.why ? (
-                <button className="quiet" onClick={() => void ask(photo, voice)}>
+                <button className="quiet" onClick={() => void ask(photo, voice, view.saved)}>
                   ลองดูฟ้าอีกครั้ง
                 </button>
               ) : (
@@ -344,9 +437,13 @@ export default function Sky() {
               </p>
               <Install />
               <p className="tiny">{told.why ? "ประโยคนี้เราเขียนเอง เลือกตามสีของฟ้า" : "Gemini ของ Google เขียนประโยคนี้จากฟ้าในรูป"}</p>
-              <button className="quiet note" onClick={remove}>
-                ลบฟ้าผืนนี้ออกจากเครื่อง
-              </button>
+              {view.saved ? (
+                <button className="quiet note" onClick={() => void remove()}>
+                  ลบฟ้าผืนนี้ออกจากเครื่อง
+                </button>
+              ) : (
+                <p className="note">เครื่องนี้จำฟ้าผืนนี้ไม่ได้ ถ้าอยากเก็บไว้ กด “เก็บภาพนี้ไว้” ก่อนออกนะ</p>
+              )}
               <p className="tiny">
                 <Phrases>ถ้าใจหนักจนอยากมีคนฟัง</Phrases>
                 <span className="phrase">
@@ -365,7 +462,7 @@ export default function Sky() {
             </h1>
             <div className="voices">
               {voices.map(({ name }, index) => (
-                <button key={name} onClick={() => void ask(photo, index)}>
+                <button key={name} onClick={() => void ask(photo, index, view.saved)}>
                   {th(name)}
                 </button>
               ))}
@@ -383,6 +480,7 @@ export default function Sky() {
             <p className="lead">
               <Phrases>ลองเงยหน้าสักนิด แล้วถ่ายมาอีกใบนะ เมฆ แสง หรือวิวไกล ๆ ก็ได้</Phrases>
             </p>
+            {privacy}
             <div className="row">
               {pick("ถ่ายฟ้าตอนนี้", "go phone", true)}
               {pick("เลือกรูปอื่น", "quiet phone")}
@@ -419,7 +517,9 @@ function Looking({ onStop }: { onStop: () => void }) {
 function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told; date: string; late: string; children: React.ReactNode }) {
   const [file, setFile] = useState<File | null>(null);
   const [failed, setFailed] = useState(false);
-  const [showing, setShowing] = useState("");
+  const [showing, setShowing] = useState<{ id: number; src: string } | null>(null);
+  const opening = useRef(0);
+  const closing = useRef<Promise<void> | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
 
   const draw = useCallback(async () => new File([await drawCard(photo, told, date)], "fah-khang-nai.jpg", { type: "image/jpeg" }), [photo, told, date]);
@@ -432,10 +532,12 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
       .catch(() => here && setFailed(true));
     return () => {
       here = false;
+      opening.current++;
     };
   }, [draw]);
 
   const save = async (file: File) => {
+    const id = ++opening.current;
     const touch = matchMedia("(pointer: coarse)").matches;
     if (touch && navigator.canShare?.({ files: [file] })) {
       try {
@@ -447,10 +549,14 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
     }
     // Browsers inside LINE and Instagram ignore downloads, so show the picture to press and hold.
     if (touch) {
+      // Prepare the picture before adding a history step. Its previous close may still be going back.
+      const src = await asData(file);
+      if (closing.current) await closing.current;
+      if (opening.current !== id) return;
       // Its own step in the history, so the phone's Back closes the picture and stays on this sky.
-      history.pushState({ innersky: { ...(placeOf(history.state) ?? { sky: "told", back: false }), sheet: true } }, "");
-      // As text rather than a "blob:" address: browsers inside other apps can save that from a long press more often.
-      return setShowing(await asData(file));
+      const place = placeOf(history.state);
+      if (!place?.sheet) history.pushState({ innersky: { ...(place ?? { sky: "told", back: false }), sheet: true } }, "");
+      return setShowing({ id, src });
     }
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
@@ -459,6 +565,22 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
+  const finish = useCallback((id: number, fromBack: boolean) => {
+    // Native close can arrive a frame after Back, even after the picture has already reopened.
+    if (opening.current !== id) return;
+    opening.current++;
+    if (!fromBack && placeOf(history.state)?.sheet) {
+      closing.current = new Promise<void>((resolve) => {
+        addEventListener("popstate", () => {
+          closing.current = null;
+          resolve();
+        }, { once: true });
+      });
+      history.back();
+    }
+    setShowing(null);
+    opener.current?.focus({ preventScroll: true });
+  }, []);
   // After a failed drawing the button draws again, then saves.
   const again = async () => {
     setFailed(false);
@@ -484,32 +606,32 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
           ทำภาพไม่สำเร็จ ลองอีกครั้งนะ
         </p>
       )}
-      {showing && <Sheet src={showing} alt={`${told.name} ${told.look} ${told.heal}`} onClose={() => (setShowing(""), opener.current?.focus())} />}
+      {showing && <Sheet key={showing.id} {...showing} alt={`${told.name} ${told.look} ${told.heal}`} finish={finish} />}
     </>
   );
 }
 
 /** The saved picture, to press and hold. A real dialog: Escape and Back close it. The caller hands the focus back, since Safari does not focus a tapped button. */
-function Sheet({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+function Sheet({ id, src, alt, finish }: { id: number; src: string; alt: string; finish: (id: number, fromBack: boolean) => void }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const inside = useInApp();
   useEffect(() => {
     const dialog = sheet.current!;
-    if (!dialog.open) dialog.showModal();
-    const shut = () => dialog.close();
+    openDialog(dialog);
+    const shut = () => {
+      // Finish this opening now. Its queued close event cannot dismiss a new one.
+      closeDialog(dialog);
+      finish(id, true);
+    };
     addEventListener("popstate", shut);
     return () => removeEventListener("popstate", shut);
-  }, []);
-  const closed = () => {
-    if (placeOf(history.state)?.sheet) history.back();
-    onClose();
-  };
+  }, [finish, id]);
   return (
-    <dialog ref={sheet} className="sheet" aria-label="ภาพฟ้าของคุณ" onClose={closed}>
+    <dialog ref={sheet} className="sheet" aria-label="ภาพฟ้าของคุณ" onClose={() => finish(id, false)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} width={1080} height={1920} alt={alt} />
       <p>{inside ? "กดค้างที่ภาพเพื่อบันทึก ถ้าเก็บไม่ได้ แคปหน้าจอนี้ไว้แทนได้นะ" : "กดค้างที่ภาพเพื่อบันทึกหรือส่งต่อ"}</p>
-      <button className="go" autoFocus onClick={() => sheet.current?.close()}>
+      <button className="go" autoFocus onClick={() => sheet.current && closeDialog(sheet.current)}>
         กลับไปที่ฟ้า
       </button>
     </dialog>

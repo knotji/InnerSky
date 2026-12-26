@@ -28,6 +28,13 @@ describe("rude words", () => {
     "แม่\u200bง",
     "มึงนั่นแหละ",
     "กูเหนื่อย",
+    "กูดีใจที่คุณยังมองฟ้า",
+    "กูลืมพักใจไปเลยวันนี้",
+    "กู ลองใหม่",
+    "กูรู้ว่าคุณเหนื่อย",
+    "กู รู้สึกว่าวันนี้ดีขึ้นแล้ว",
+    "กู\u200bรู้",
+    "เกื้อกูลกัน แต่กูดีใจ",
     "ช่างแม่ง",
     "อีดอก",
     "ดอกทอง",
@@ -72,6 +79,11 @@ describe("rude words", () => {
     "กู้เงินมาเปิดร้าน",
     "ทั้งตระกูล",
     "เกื้อกูลกัน",
+    "ผักกูดริมลำธาร",
+    "เที่ยวเกาะกูดกัน",
+    "กูด",
+    "กูรูด้านการปลูกต้นไม้",
+    "เป็นกูรูเรื่องต้นไม้",
     "ค้นในกูเกิล",
     "ควายกลางทุ่ง",
     "แกงกะหรี่",
@@ -95,7 +107,7 @@ describe("rude words", () => {
   ])("%s is not", (text) => expect(rude(text)).toBe(false));
 
   it("lets the two blunt words for you and me pass only where the site asks for it", () => {
-    for (const text of ["ส่วนกูไม่มี", "มึงดูฟ้าดิ"]) expect([rude(text), rude(text, true)]).toEqual([true, false]);
+    for (const text of ["ส่วนกูไม่มี", "มึงดูฟ้าดิ", "กูรู้สึก"]) expect([rude(text), rude(text, true)]).toEqual([true, false]);
     expect(rude("แม่งสวยว่ะมึง", true)).toBe(true);
   });
 });

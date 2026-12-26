@@ -186,7 +186,33 @@ await until("!history.state?.innersky?.sheet", 2000);
 await tap("เก็บภาพนี้ไว้");
 await until("document.querySelector('dialog[open]')", 3000);
 await page("history.back()");
-check((await until("!document.querySelector('dialog[open]')", 2000)) && (await page("return !!document.querySelector('h1.told')")), "the back button closes it too");
+const sheetClosed = "!document.querySelector('dialog') && !history.state?.innersky?.sheet && document.activeElement?.innerText==='เก็บภาพนี้ไว้'";
+check((await until(sheetClosed, 2000)) && (await page("return !!document.querySelector('h1.told')")), "the back button closes it too");
+
+// Reopen in the window between the old dialog losing its open attribute and its native close event.
+await tap("เก็บภาพนี้ไว้");
+await until("document.querySelector('dialog[open]')", 3000);
+await page(`const original = document.querySelector('dialog[open]');
+  const open = document.querySelector('main .row button.go');
+  window.reopened = false;
+  new MutationObserver((_, observer) => {
+    if (original.hasAttribute('open')) return;
+    observer.disconnect();
+    setTimeout(() => {open.click(); window.reopened = true}, 0);
+  }).observe(original, {attributes:true, attributeFilter:['open']});
+  history.back()`);
+await until("window.reopened && document.querySelector('dialog[open]')", 3000);
+await wait(250);
+check(await page("return window.reopened && !!document.querySelector('dialog[open] img') && history.state?.innersky?.sheet"), "a delayed native close leaves the reopened picture and its history step alone");
+await key("Escape", 27);
+check(await until(sheetClosed, 3000), "native close has finished before testing an older browser");
+
+console.log("a browser without native dialogs");
+await page("for(const name of ['open','showModal','close']) delete HTMLDialogElement.prototype[name]");
+await tap("เก็บภาพนี้ไว้");
+check(await until("document.querySelector('dialog[open][role=dialog] img')", 3000), "without native dialogs the picture still opens");
+await key("Escape", 27);
+check(await until(sheetClosed, 3000), "Escape closes the fallback and returns focus");
 
 console.log("the words arrive in turn");
 await page("history.back()");
@@ -217,8 +243,71 @@ check(await page("const t=[...document.querySelectorAll('.after .tiny')].find((p
 console.log("the photo on this device");
 await page("document.querySelector('.after').scrollIntoView()");
 await sound("answer lower");
+await page("window.sampleSky=JSON.parse(localStorage.getItem('innersky.last'))");
 await tap("ลบฟ้าผืนนี้ออกจากเครื่อง");
 check((await until("/ลบออกจากเครื่องแล้ว/.test(document.querySelector('main').innerText)", 3000)) && (await page("return localStorage.getItem('innersky.last')===null&&![...document.querySelectorAll('button')].some((b)=>b.innerText==='ดูฟ้าผืนล่าสุด')")), "deleting removes it from the device and from the first screen");
+
+// Simulate storage events and a click that races ahead of a pending event.
+const otherTab = (value) => page(`const key="innersky.last", next=${value};
+  if(next) localStorage.setItem(key,JSON.stringify(next)); else localStorage.removeItem(key);
+  dispatchEvent(new StorageEvent("storage",{key}))`);
+const latest = "[...document.querySelectorAll('button')].some(b=>b.innerText==='ดูฟ้าผืนล่าสุด')";
+await otherTab("window.sampleSky");
+check(await until(latest), "the latest button appears for a reading saved in a second tab");
+await otherTab("null");
+check(await until("!" + latest), "the latest button goes away when the second tab removes the picture");
+await otherTab("window.sampleSky");
+await until(latest);
+await page("localStorage.removeItem('innersky.last')");
+await tap("ดูฟ้าผืนล่าสุด");
+check(await until(`!${latest} && !document.querySelector('h1.told')`), "even before a storage event the deleted picture cannot be reopened");
+await otherTab("window.sampleSky");
+await until(latest);
+await tap("ดูฟ้าผืนล่าสุด");
+await told();
+await otherTab("({...window.sampleSky,id:'newer'})");
+await tap("ลบฟ้าผืนนี้ออกจากเครื่อง");
+check((await until(latest)) && (await page("return JSON.parse(localStorage.getItem('innersky.last'))?.id==='newer'")), "removing the displayed reading leaves a newer one untouched");
+await otherTab("null");
+
+for (const change of ["deleted", "replaced"]) {
+  await otherTab("window.sampleSky");
+  await until(latest);
+  await tap("ดูฟ้าผืนล่าสุด");
+  await told();
+  await tap("ฟังอีกแบบ");
+  await until("document.querySelector('.voices')", 2000);
+  await tap("เหงาแต่สวย");
+  await until("document.querySelector('h1 .soft')", 2000);
+  await otherTab(change === "deleted" ? "null" : "({...window.sampleSky,id:'newer'})");
+  await wait(2600);
+  const state = await page("return {home: !!document.querySelector('#privacy') && !location.hash, id:JSON.parse(localStorage.getItem('innersky.last'))?.id ?? null}");
+  check(state.home && state.id === (change === "deleted" ? null : "newer"), `a late second voice cannot restore a photo that was ${change}`);
+}
+await otherTab("window.sampleSky");
+await until(latest);
+await tap("ดูฟ้าผืนล่าสุด");
+await told();
+await until("!document.querySelector('.row .go').disabled", 6000);
+await tap("เก็บภาพนี้ไว้");
+await until("document.querySelector('dialog[open]')", 3000);
+await otherTab("null");
+check(await until("!document.querySelector('dialog,.photo img') && !location.hash && document.querySelector('#privacy')", 3000), "deletion in a second tab hides the saved picture and its underlying photo");
+await otherTab("({...window.sampleSky, day:Date.now()-30*86400000+1800})");
+await until(latest);
+await tap("ดูฟ้าผืนล่าสุด");
+check((await told()) && (await until("!location.hash && !document.querySelector('.photo img') && !localStorage.getItem('innersky.last')", 4000)), "an open reading expires without switching tabs");
+await otherTab("window.sampleSky");
+await until(latest);
+await tap("ดูฟ้าผืนล่าสุด");
+await told();
+await tap("ฟังอีกแบบ");
+await until("document.querySelector('.voices')", 2000);
+const beforeExpiry = asked;
+await page("window.realNow=Date.now; Date.now=()=>window.realNow()+31*86400000");
+await tap("เหงาแต่สวย");
+check((await until("!location.hash && !localStorage.getItem('innersky.last')", 3000)) && asked === beforeExpiry, "an expired sky is never sent for a second voice");
+await page("Date.now=window.realNow;delete window.realNow");
 
 console.log("when Gemini cannot look");
 await open();
@@ -279,10 +368,26 @@ for (const [wide, tall] of [[390, 844], [320, 568]]) {
 await size(390, 844);
 
 console.log("small phone");
-await size(320, 568);
-await open();
-check(await page("const r=document.querySelector('label.go.phone,label.go').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0"), "320x568: the photo button is on the first screen");
-await sound("small phone");
+for (const [width,height] of [[320,568],[568,320]]) {
+  await size(width,height);
+  await open();
+  check(await page(`await document.fonts.ready;
+    const note=document.querySelector('#privacy').getBoundingClientRect();
+    const buttons=[...document.querySelectorAll('label.phone')].map(e=>e.getBoundingClientRect());
+    return note.height>0 && note.top>=0 && note.left>=0 && note.right<=innerWidth && buttons.length===2 &&
+      buttons.every(r=>r.height>0 && note.bottom<=r.top && r.bottom<=innerHeight)`), `${width}x${height}: the full disclosure and both photo buttons are visible in order`);
+  await sound(width === 320 ? "small phone" : "small landscape");
+}
+const dropPhoto = () => page(`const dataTransfer=new DataTransfer();
+  const image=await fetch('/skies/noon.jpg').then(r=>r.blob());
+  dataTransfer.items.add(new File([image],"sky.jpg",{type:image.type}));
+  dispatchEvent(new DragEvent("drop",{dataTransfer}))`);
+const beforeDrop = asked;
+await page("document.querySelector('#privacy').style.marginTop='120vh'");
+await dropPhoto();
+check((await until("document.querySelector('#privacy')?.getBoundingClientRect().bottom<=innerHeight", 2000)) && asked===beforeDrop, "a drop off the disclosure scrolls to it without uploading");
+await dropPhoto();
+check((await until("/ยังไม่เห็นฟ้าในรูปนี้/.test(document.querySelector('main').innerText)", 6000)) && asked===beforeDrop+1, "a new drop with the disclosure visible sends the picture once");
 await size(390, 844);
 
 console.log("a connection that never answers");

@@ -2,36 +2,62 @@ import type { Reading } from "@/lib/gemini";
 import type { Photo } from "@/lib/photo";
 
 export type Told = Reading & { why?: "busy" | "often" | "offline" };
-export type Kept = { photo: Photo; told: Told; voice: number; day: number };
+// Pictures kept before we gave each reading an id can still be viewed and removed.
+export type Kept = { photo: Photo; told: Told; voice: number; day: number; id?: string };
 
-const LAST = "innersky.last";
-const KEPT_FOR = 30 * 24 * 60 * 60_000;
+export const LAST = "innersky.last";
+export const KEPT_FOR = 30 * 24 * 60 * 60_000;
 
 /** The last sky stays on the visitor's device for thirty days. One without a date counts as old. */
-export const stale = (day: unknown, now = Date.now()) => typeof day !== "number" || now - day >= KEPT_FOR;
+export const stale = (day: unknown, now = Date.now()) => typeof day !== "number" || !Number.isFinite(day) || now - day >= KEPT_FOR;
 
-export const forget = () => {
+const stored = (): Kept | null => JSON.parse(localStorage.getItem(LAST) ?? "null");
+
+// Serialise writes and compare-before-delete across tabs where Web Locks are available.
+// Older browsers still check the current record synchronously just before removing it.
+async function change<T>(run: () => T): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks?.request) return navigator.locks.request(LAST, run);
+  return run();
+}
+
+export const sameSky = (current: Kept | null, expected: Kept) =>
+  !!current && current.day === expected.day && current.id === expected.id && current.photo?.src === expected.photo.src;
+
+export async function forget(expected: Kept): Promise<"removed" | "changed" | "failed"> {
   try {
-    localStorage.removeItem(LAST);
+    return await change(() => {
+      if (!sameSky(stored(), expected)) return "changed";
+      localStorage.removeItem(LAST);
+      return "removed";
+    });
   } catch {
-    /* private mode: nothing was kept */
+    return "failed";
   }
-};
+}
+
 export const read = (): Kept | null => {
   try {
-    const kept: Kept | null = JSON.parse(localStorage.getItem(LAST) ?? "null");
-    if (!kept?.told?.name || !kept.photo?.src) return null;
+    const kept = stored();
+    if (!kept?.told?.name || !kept.photo?.src || !kept.photo.tint) return null;
+    if (![kept.told.name, kept.told.look, kept.told.heal, kept.told.step].every((line) => typeof line === "string" && line)) return null;
     if (!stale(kept.day)) return kept;
-    forget();
+    void forget(kept);
     return null;
   } catch {
     return null;
   }
 };
-export const keep = (last: Kept) => {
+
+/** Another voice is an update to the original reading. Check its version inside the same lock as the write. */
+export async function keep(last: Kept, signal?: AbortSignal, source?: Kept) {
   try {
-    localStorage.setItem(LAST, JSON.stringify(last));
+    return await change(() => {
+      if (signal?.aborted) return false;
+      if (source && (stale(source.day) || !sameSky(stored(), source))) return false;
+      localStorage.setItem(LAST, JSON.stringify(last));
+      return true;
+    });
   } catch {
-    /* no room or private mode: the picture on screen still works */
+    return false;
   }
-};
+}

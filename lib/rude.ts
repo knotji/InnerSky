@@ -75,7 +75,9 @@ const THAI = [
 
 // How close friends call each other, and rude to anyone else. ThreadMood writes in that voice on purpose. The healing sites never do.
 // กู้ is to borrow, ตระกูล is a family, and Google is spelled กูเกิล.
-const BLUNT = ["มึ+ง", "เมิง", "กู(?![้๊่๋ลด]|เกิล|รู|ปรี)"];
+// Match the whole exception. The tone mark in รู้ distinguishes กูรู้ from กูรู.
+const ORDINARY = /(?:ตระ|เกื้อ)กูล|(?:ผัก|เกาะ)กูด/g;
+const BLUNT = ["มึ+ง", "เมิง", "กู(?![้๊่๋]|เกิล|รู(?![่้๊๋])|ปรี|ด$)"];
 
 // Latin letters, for the sites that let them through. A letter before the word means it is some other word.
 const LATIN = ["f+u+c+k", "f[*_]+c?k", "(^|[^a-z])fu?k(?![a-z])", "(^|[^a-z])(bull)?sh+i+t", "b+i+t+c+h", "(^|[^a-z])cunt", "a+s+s+h+o+l+e", "(dumb|jack)ass", "dickhead", "(^|[^a-z])(wtf|stfu|kuy|khuy|kvy)(?![a-z])"];
@@ -89,7 +91,7 @@ export const rude = (text: string, amongFriends = false) => {
   const thai = squeeze(text);
   return (
     THAI_WORDS.test(thai) ||
-    (!amongFriends && BLUNT_WORDS.test(thai)) ||
+    (!amongFriends && BLUNT_WORDS.test(thai.replace(ORDINARY, " "))) ||
     // English keeps its spaces: they are what tells a word from the middle of another one.
     LATIN_WORDS.test(text.normalize("NFKC").toLowerCase().replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/(\D)\1{2,}/g, "$1"))
   );
