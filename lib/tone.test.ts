@@ -82,3 +82,12 @@ it("retries a broken decision, then declines a second unsafe answer without expo
   expect(String(error)).not.toContain("ทิ้งมัน");
   expect(ask).toHaveBeenCalledTimes(2);
 });
+
+describe("everyday words that only look like dying", () => {
+  it.each([
+    "หลับตา ยืดไหล่ช้า ๆ สักสามที", "หลับตา ยกไหล่ขึ้นหนึ่งที", "พักสายตา ยืดคอเบา ๆ", "พักสายตายาว ๆ สักหนึ่งนาที", "กะพริบตา ยืนขึ้นช้า ๆ", "ดวงตายังล้าอยู่ก็ไม่เป็นไร", "น้ำตาย่อมมีวันแห้ง", "คุณตายายที่บ้าน",
+    "โต๊ะมันรกก็ปล่อยไว้ก่อน", "ห้องนอนรกได้ วันนี้พักก่อน", "บรรยากาศพาให้ใจช้าลง", "อากาศ พัดผ่านมาเบา ๆ"
+  ])("%s may be said", (line) => expect(blockedTopic(line)).toBeNull());
+
+  it.each(["เหนื่อยแทบตาย", "ตาย ไปแล้ว", "ต า ย", "หลับตายไปเลย", "งานศพ", "ศ พ", "เหมือนตกนรก", "ตายอย่างสงบ"])("%s may not", (line) => expect(blockedTopic(line)).toBe("death or harm"));
+});

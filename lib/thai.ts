@@ -1,5 +1,5 @@
-/** Keeps ๆ between the word it repeats and the word it leads to, and stops browsers from splitting พรุ่งนี้, ตัวเอง and ข้างใน in two. */
-export const th = (text: string) => text.replace(/ ๆ( ?)/g, (_, after) => "\u00a0ๆ" + (after && "\u00a0")).replace(/พรุ่งนี้/g, "พรุ่ง\u2060นี้").replace(/(ตัว)(เอง)|(ข้าง)(ใน)/g, (word) => word.replace(/(เอง|ใน)$/, "\u2060$1"));
+/** Keeps ๆ between the word it repeats and the word it leads to, and stops browsers from splitting พรุ่งนี้, ตัวเอง, ข้างใน and ฮีลใจ in two. */
+export const th = (text: string) => text.replace(/ ๆ( ?)/g, (_, after) => "\u00a0ๆ" + (after && "\u00a0")).replace(/พรุ่งนี้/g, "พรุ่ง\u2060นี้").replace(/(ตัว)(เอง)|(ข้าง)(ใน)|(ฮีล)(ใจ)/g, (word) => word.replace(/(เอง|ใน|ใจ)$/, "\u2060$1"));
 
 // Made when first needed, and only where the browser has it: a browser without it must still open the page.
 // The spare way keeps each word with the spaces after it. No look-behind: iPhones before iOS 16.4 refuse a whole

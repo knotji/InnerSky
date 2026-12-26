@@ -63,8 +63,8 @@ const THAI = [
   "(^|[^ร])อุบาทว์",
   "ทุเรศ",
   "ชาติ(หมา|ชั่ว)",
-  // เสือกสน is to squirm, เสือกไส is to push away.
-  "เสือก(?!สน|ไส)",
+  // เสือกสน is to squirm, เสือกไส is to push away. เสือกับ, เสือกัน and เสือกำลัง are tigers: the mark belongs to the next word.
+  "เสือก(?![\\u0e30-\\u0e3a\\u0e47-\\u0e4e]|สน|ไส)",
   "เสร่อ",
   "กระแดะ",
   // แดกดัน is to be sarcastic.

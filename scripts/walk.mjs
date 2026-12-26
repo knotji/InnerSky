@@ -283,6 +283,7 @@ for (const change of ["deleted", "replaced"]) {
   await wait(2600);
   const state = await page("return {home: !!document.querySelector('#privacy') && !location.hash, id:JSON.parse(localStorage.getItem('innersky.last'))?.id ?? null}");
   check(state.home && state.id === (change === "deleted" ? null : "newer"), `a late second voice cannot restore a photo that was ${change}`);
+  check(await until("/ฟ้าผืนนี้ไม่ได้อยู่ในเครื่องแล้ว/.test(document.querySelector('main').innerText)", 2000), `and the page says why it went back (${change})`);
 }
 await otherTab("window.sampleSky");
 await until(latest);
@@ -388,6 +389,12 @@ await dropPhoto();
 check((await until("document.querySelector('#privacy')?.getBoundingClientRect().bottom<=innerHeight", 2000)) && asked===beforeDrop, "a drop off the disclosure scrolls to it without uploading");
 await dropPhoto();
 check((await until("/ยังไม่เห็นฟ้าในรูปนี้/.test(document.querySelector('main').innerText)", 6000)) && asked===beforeDrop+1, "a new drop with the disclosure visible sends the picture once");
+// The disclosure was on screen at the tap. A phone turned while the camera was open must not lose the photo.
+await open();
+const beforePick = asked;
+await page("document.querySelector('#privacy').style.marginTop='120vh'");
+await choose("public/skies/noon.jpg");
+check((await until("/ยังไม่เห็นฟ้าในรูปนี้/.test(document.querySelector('main').innerText)", 6000)) && asked===beforePick+1, "a photo already taken is kept, wherever the disclosure is when the camera closes");
 await size(390, 844);
 
 console.log("a connection that never answers");

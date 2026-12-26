@@ -3,7 +3,7 @@
  * the server, and photos are never stored here. Nothing under /api/ passes through this file.
  * Raise CACHE with every release that changes the page or the three skies, or old phones keep the old ones.
  */
-const CACHE = "innersky-6";
+const CACHE = "innersky-7";
 // Other pages worth opening without internet. Each is saved beside "/" with the files it loads.
 const PAGES = ["/about"];
 const PATIENCE = 4000;

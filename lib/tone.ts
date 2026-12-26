@@ -1,8 +1,10 @@
 // Server-only. The live tone check runs these same rules before checking style.
-// Keep the word boundaries in อากาศ พ... and น้ำตา ยัง... when looking for ศพ and ตาย.
-// Elsewhere we still catch letters deliberately separated by spaces.
-const DEATH = /ตาย|ฆ่า|กรีด|ทำร้าย|ศพ|ผี(?!เสื้อ|พุ่ง)|วิญญาณ|นรก|ขึ้นสวรรค์/;
-const ORDINARY = /อากาศ(?=\s*พ)|น้ำตา(?=\s+ย|ยัง|ยิ่ง)/g;
+// A vowel or tone mark after the last letter means that letter starts the next word: ดวงตายัง, หลับตายืด and ตายาย are
+// about eyes and grandparents. มันรก and ห้องนอนรก are only untidy.
+const DEATH = /ตาย(?![\u0e31-\u0e3a\u0e47-\u0e4e])|ฆ่า|กรีด|ทำร้าย|ศพ(?![\u0e31-\u0e3a\u0e47-\u0e4e])|ผี(?!เสื้อ|พุ่ง)|วิญญาณ|(?<!ั|นอ)นรก|ขึ้นสวรรค์/;
+// Spaces are taken out to catch letters pulled apart on purpose. These words end before the space, so what follows is another word:
+// "หลับตา ยกไหล่ขึ้น", "บรรยากาศ พอดี".
+const ORDINARY = /(อา|ยา)กาศ(?=\s*พ)|(น้ำ|สาย|ดวง|หลับ|ลืม|พริบ|หาง|ขอบ|เปลือก|หน้า)ตา(?=\s+ย)/g;
 const MOURNFUL = /ธูป|จุดเทียน|โลง|เมรุ|พวงหรีด|ไหว้|บูชา/;
 const GIVING_UP = [
   /(ปล่อย|ทิ้ง|วาง|เลิก|พัก)(มือ|ตัว|วาง)?(จาก|ให้|กับ)?(มัน)?(ไป)?(ทุกๆ*(อย่าง|สิ่ง|เรื่อง)|ทั้งหมด)/,

@@ -20,6 +20,8 @@ type View = { phase: Phase; photo: Photo | null; told: Told | null; voice: numbe
 /** One line under the buttons: something went wrong (`bad`), or something was done. */
 type Word = { text: string; bad?: boolean } | null;
 
+/** Another tab removed or replaced this sky, or its thirty days are over. Said aloud, or the screen would change for no reason. */
+const GONE: Word = { text: "ฟ้าผืนนี้ไม่ได้อยู่ในเครื่องแล้ว" };
 const START: View = { phase: "home", photo: null, told: null, voice: 0, day: 0 };
 const LEAST_WAIT = 2400;
 // The server gives up after 20 seconds. A little longer here covers a slow connection.
@@ -138,12 +140,12 @@ export default function Sky() {
   );
 
   // Hide both the reading and any picture on top of it immediately, before the history traversal.
-  const discard = useCallback(() => {
+  const discard = useCallback((say: Word) => {
     asking.current?.abort();
     was.current = START;
     now.current = START;
     setView(START);
-    home();
+    home(say);
   }, [home]);
 
   // A tab may have been asleep while a different tab replaced or removed the photo.
@@ -155,7 +157,7 @@ export default function Sky() {
       const latest = read();
       setHasLast(!!latest);
       const { saved, phase } = now.current;
-      if (saved && (!latest || stale(saved.day) || (phase === "looking" && !sameSky(latest, saved)))) return discard();
+      if (saved && (!latest || stale(saved.day) || (phase === "looking" && !sameSky(latest, saved)))) return discard(GONE);
       // Thirty days exceeds the browser timer limit. Recheck at most a day at a time.
       const sky = saved ?? latest;
       if (sky) timer = setTimeout(sync, Math.min(86_400_000, Math.max(1, sky.day + KEPT_FOR - Date.now())));
@@ -210,7 +212,7 @@ export default function Sky() {
 
   const ask = useCallback(
     async (from: Photo, how: number, source?: Kept, stop = begin()) => {
-      if (source && !sameSky(read(), source)) return discard();
+      if (source && !sameSky(read(), source)) return discard(GONE);
       setView({ phase: "looking", photo: from, told: null, voice: how, day: 0, saved: source });
       const settle = new Promise((resolve) => setTimeout(resolve, LEAST_WAIT));
       const wait = within(MOST_WAIT, stop.signal);
@@ -223,7 +225,7 @@ export default function Sky() {
         const image = await forAi(from);
         if (stop.signal.aborted) return;
         // Conversion may outlive the source. Never send an expired or removed photo again.
-        if (source && !sameSky(read(), source)) return discard();
+        if (source && !sameSky(read(), source)) return discard(GONE);
         const response = await fetch(`/api/read?voice=${how}`, {
           method: "POST",
           headers: { "Content-Type": "image/jpeg" },
@@ -239,7 +241,7 @@ export default function Sky() {
       }
       await settle;
       if (stop.signal.aborted) return;
-      if (source && !sameSky(read(), source)) return discard();
+      if (source && !sameSky(read(), source)) return discard(GONE);
       if (!answer) {
         mark("pending");
         return setView((seen) => ({ ...seen, phase: "nosky" }));
@@ -248,7 +250,7 @@ export default function Sky() {
       const kept = { id, photo: from, told: answer, voice: how, day: Date.now() };
       const stored = await keep(kept, stop.signal, source);
       if (stop.signal.aborted) return;
-      if (!stored && source && !sameSky(read(), source)) return discard();
+      if (!stored && source && !sameSky(read(), source)) return discard(GONE);
       mark(stored ? "told" : "pending");
       show(kept, true, stored);
     },
@@ -284,12 +286,12 @@ export default function Sky() {
 
   const take = useCallback(
     async (file?: File | null) => {
-      if (!file || !canChoose()) return;
+      if (!file) return;
       const src = URL.createObjectURL(file);
       await toss(src);
       URL.revokeObjectURL(src);
     },
-    [toss, canChoose]
+    [toss]
   );
 
   useEffect(() => {
@@ -297,12 +299,12 @@ export default function Sky() {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
       setOver(event.type === "dragover" && !!notice.current);
-      if (event.type === "drop") void take(event.dataTransfer.files[0]);
+      if (event.type === "drop" && canChoose()) void take(event.dataTransfer.files[0]);
     };
     const names = ["dragover", "dragleave", "drop"] as const;
     names.forEach((name) => addEventListener(name, drag));
     return () => names.forEach((name) => removeEventListener(name, drag));
-  }, [take]);
+  }, [take, canChoose]);
 
   const privacy = (
     <p className="tiny privacy" ref={notice} id="privacy">
@@ -320,6 +322,7 @@ export default function Sky() {
         onClick={(event) => {
           if (!canChoose()) event.preventDefault();
         }}
+        // The disclosure was on screen at the click. Not asked again here: a phone turned while taking the photo would lose it.
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -333,7 +336,7 @@ export default function Sky() {
     const result = await forget(view.saved);
     if (now.current !== view) return;
     if (result === "failed") return setWord({ text: "ลบรูปจากเครื่องไม่สำเร็จ ลองอีกครั้งนะ", bad: true });
-    home({ text: result === "removed" ? "ลบออกจากเครื่องแล้ว" : "ฟ้าผืนนี้ไม่ได้อยู่ในเครื่องแล้ว" });
+    home(result === "removed" ? { text: "ลบออกจากเครื่องแล้ว" } : GONE);
   };
   const said = word && (
     <p className="note" role={word.bad ? "alert" : undefined}>
