@@ -268,6 +268,12 @@ await told();
 await otherTab("({...window.sampleSky,id:'newer'})");
 await tap("ลบฟ้าผืนนี้ออกจากเครื่อง");
 check((await until(latest)) && (await page("return JSON.parse(localStorage.getItem('innersky.last'))?.id==='newer'")), "removing the displayed reading leaves a newer one untouched");
+await otherTab("window.sampleSky");
+await tap("ดูฟ้าผืนล่าสุด");
+await told();
+await otherTab("({...window.sampleSky,photoId:window.sampleSky.id,id:'another-voice',voice:1})");
+await tap("ลบฟ้าผืนนี้ออกจากเครื่อง");
+check(await until("!localStorage.getItem('innersky.last') && !location.hash && /ลบออกจากเครื่องแล้ว/.test(document.querySelector('main').innerText)", 3000), "a second tab changing the voice does not prevent deleting the same photo");
 await otherTab("null");
 
 for (const change of ["deleted", "replaced"]) {
@@ -328,9 +334,12 @@ await anotherVoice();
 check((await told()) && (await page("return localStorage.getItem('innersky.last')===window.original && document.querySelector('main').innerText.includes('กลับไปประโยคเดิม')")), "a busy second voice keeps the previous reading and offers to return to it");
 await tap("กลับไปประโยคเดิม");
 await until("!document.querySelector('main').innerText.includes('กลับไปประโยคเดิม')");
+reading = { status: 200, body: { isSky: false } };
+await anotherVoice();
+check((await told()) && (await page("const t=document.querySelector('main').innerText; return localStorage.getItem('innersky.last')===window.original && t.includes('ครั้งนี้มองไม่เห็นฟ้า') && t.includes('ลบฟ้าผืนนี้ออกจากเครื่อง')")), "when another voice sees no sky, the original reading and its delete button remain");
 reading = good;
 await anotherVoice();
-check((await told()) && (await page("const saved=JSON.parse(localStorage.getItem('innersky.last')), old=JSON.parse(window.original);return saved.id!==old.id && saved.day===old.day")), "a successful second voice keeps the original date");
+check((await told()) && (await page("const saved=JSON.parse(localStorage.getItem('innersky.last')), old=JSON.parse(window.original);return saved.id!==old.id && saved.photoId===old.id && saved.day===old.day")), "a successful second voice keeps the original photo identity and date");
 
 // A longer reading can run out of space. The source still belongs to the device until another tab deletes it.
 await page(`window.write=Storage.prototype.setItem;
@@ -419,6 +428,7 @@ for (const [wide, tall] of [[390, 844], [320, 568]]) {
   await sound(`about ${wide}`);
   await page("scrollTo(0,document.body.scrollHeight)");
   await sound(`about ${wide} lower`);
+  check(await page("const [phone, studio]=document.querySelectorAll('.about .tiny a'); return phone.getBoundingClientRect().bottom <= studio.getBoundingClientRect().top"), `about ${wide}: the two footer links have separate tap targets`);
 }
 await size(390, 844);
 
@@ -443,6 +453,18 @@ await dropPhoto();
 check((await until("document.querySelector('#privacy')?.getBoundingClientRect().bottom<=innerHeight", 2000)) && asked===beforeDrop, "a drop off the disclosure scrolls to it without uploading");
 await dropPhoto();
 check((await until("/ยังไม่เห็นฟ้าในรูปนี้/.test(document.querySelector('main').innerText)", 6000)) && asked===beforeDrop+1, "a new drop with the disclosure visible sends the picture once");
+await open();
+await send("Emulation.setPageScaleFactor", { pageScaleFactor: 3 });
+const beforeZoom = asked;
+await dropPhoto();
+check((await until("document.querySelector('.review input')", 2000)) && asked===beforeZoom, "at high zoom a partly visible disclosure blocks a drop and offers an acknowledgement");
+check(await page("return !document.querySelector('input[type=file]').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))"), "the camera also waits for the disclosure");
+await page("document.querySelector('.review input').click()");
+await dropPhoto();
+check((await until("/ยังไม่เห็นฟ้าในรูปนี้/.test(document.querySelector('main').innerText)", 6000)) && asked===beforeZoom+1, "after acknowledging, a zoomed visitor can send one picture");
+await dropPhoto();
+check((await until("document.querySelector('.review input:not(:checked)')", 2000)) && asked===beforeZoom+1, "a new photo needs its own acknowledgement while still zoomed");
+await send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
 // The disclosure was on screen at the tap. A phone turned while the camera was open must not lose the photo.
 await open();
 const beforePick = asked;

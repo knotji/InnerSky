@@ -198,6 +198,14 @@ h1 {
   margin: 0 0 16px;
   font-size: 13px;
 }
+.review {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.review input {
+  width: 20px;
+  height: 20px;
+}
 .choosing .lead {
   margin-bottom: 10px;
 }
@@ -241,6 +249,13 @@ a.go {
 }
 .about .row {
   margin-top: 30px;
+}
+.about .tiny a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-block: 0;
+  vertical-align: middle;
 }
 .told + .note {
   margin: -8px 0 16px;

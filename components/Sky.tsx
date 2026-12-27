@@ -6,7 +6,7 @@ import Install, { useOffline } from "@/components/Install";
 import Leave, { useInApp } from "@/components/Leave";
 import { closeDialog, openDialog } from "@/lib/dialog";
 import { asData } from "@/lib/inapp";
-import { KEPT_FOR, LAST, forget, keep, read, sameSky, stale, type Kept, type Told } from "@/lib/last";
+import { KEPT_FOR, LAST, forget, keep, photoId, read, samePhoto, sameSky, stale, type Kept, type Told } from "@/lib/last";
 import { drawCard, forAi, open, type Photo } from "@/lib/photo";
 import { landing, placeOf, type Place } from "@/lib/place";
 import { spare } from "@/lib/spare";
@@ -70,6 +70,7 @@ export default function Sky() {
   const [hasLast, setHasLast] = useState(false);
   const [word, setWord] = useState<Word>(null);
   const [over, setOver] = useState(false);
+  const [review, setReview] = useState(false);
   const now = useRef(view);
   const was = useRef(view);
   const arriving = useRef<Word>(null);
@@ -77,6 +78,7 @@ export default function Sky() {
   const asking = useRef<AbortController | null>(null);
   const main = useRef<HTMLElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
+  const acknowledged = useRef<HTMLInputElement>(null);
   const { phase, photo, told, voice, day, slow } = view;
   useOffline();
 
@@ -124,6 +126,7 @@ export default function Sky() {
   }, [follow]);
 
   useEffect(() => {
+    setReview(false);
     scrollTo(0, 0);
     main.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [phase]);
@@ -150,6 +153,18 @@ export default function Sky() {
     home(say);
   }, [home]);
 
+  // A newer voice wins over an in-flight request, but its photo is still here to view or remove.
+  const changed = useCallback((saved: Kept, latest = read()) => {
+    if (sameSky(latest, saved)) return false;
+    if (latest && samePhoto(latest, saved)) {
+      asking.current?.abort();
+      mark("told");
+      show(latest);
+      setWord({ text: "ฟ้าผืนนี้มีประโยคใหม่แล้ว เลยเปิดประโยคล่าสุดให้นะ" });
+    } else discard(GONE);
+    return true;
+  }, [discard, show]);
+
   // A tab may have been asleep while a different tab replaced or removed the photo.
   // Only the availability of the last sky is remembered on the home screen.
   useEffect(() => {
@@ -159,28 +174,29 @@ export default function Sky() {
       const latest = read();
       setHasLast(!!latest);
       const { saved, phase } = now.current;
-      if (saved && (!latest || stale(saved.day) || (phase === "looking" && !sameSky(latest, saved)))) return discard(GONE);
+      if (saved && (!latest || stale(saved.day))) return discard(GONE);
+      if (saved && phase === "looking" && changed(saved, latest)) return;
       // Thirty days exceeds the browser timer limit. Recheck at most a day at a time.
       const sky = saved ?? latest;
       if (sky) timer = setTimeout(sync, Math.min(86_400_000, Math.max(1, sky.day + KEPT_FOR - Date.now())));
     };
-    const changed = (event: StorageEvent) => {
+    const onStorage = (event: StorageEvent) => {
       if (event.key === LAST || event.key === null) sync();
     };
     const resume = () => {
       if (document.visibilityState === "visible") sync();
     };
     sync();
-    addEventListener("storage", changed);
+    addEventListener("storage", onStorage);
     addEventListener("pageshow", sync);
     document.addEventListener("visibilitychange", resume);
     return () => {
       clearTimeout(timer);
-      removeEventListener("storage", changed);
+      removeEventListener("storage", onStorage);
       removeEventListener("pageshow", sync);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [discard, view.saved]);
+  }, [changed, discard, view.saved]);
 
   const openLast = () => {
     const latest = read();
@@ -214,7 +230,7 @@ export default function Sky() {
 
   const ask = useCallback(
     async (from: Photo, how: number, source?: Kept, stop = begin()) => {
-      if (source && !sameSky(read(), source)) return discard(GONE);
+      if (source && changed(source)) return;
       setView({ phase: "looking", photo: from, told: null, voice: how, day: 0, saved: source });
       const settle = new Promise((resolve) => setTimeout(resolve, LEAST_WAIT));
       const wait = within(MOST_WAIT, stop.signal);
@@ -227,7 +243,7 @@ export default function Sky() {
         const image = await forAi(from);
         if (stop.signal.aborted) return;
         // Conversion may outlive the source. Never send an expired or removed photo again.
-        if (source && !sameSky(read(), source)) return discard(GONE);
+        if (source && changed(source)) return;
         const response = await fetch(`/api/read?voice=${how}`, {
           method: "POST",
           headers: { "Content-Type": "image/jpeg" },
@@ -243,21 +259,27 @@ export default function Sky() {
       }
       await settle;
       if (stop.signal.aborted) return;
-      if (source && !sameSky(read(), source)) return discard(GONE);
+      if (source && changed(source)) return;
       if (!answer) {
+        const previous = was.current;
+        if (previous.told && previous.photo === from) {
+          mark(previous.saved ? "told" : "pending");
+          setWord({ text: "ครั้งนี้มองไม่เห็นฟ้าในรูป เลยเก็บประโยคเดิมไว้ให้นะ" });
+          return setView({ ...previous, phase: "told" });
+        }
         mark("pending");
         return setView((seen) => ({ ...seen, phase: "nosky" }));
       }
       const id = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
-      const kept = { id, photo: from, told: answer, voice: how, day: source?.day ?? Date.now() };
+      const kept = { id, photoId: source && photoId(source), photo: from, told: answer, voice: how, day: source?.day ?? Date.now() };
       const stored = await keep(kept, stop.signal, source);
       if (stop.signal.aborted) return;
-      if (!stored && source && !sameSky(read(), source)) return discard(GONE);
+      if (!stored && source && changed(source)) return;
       const saved = stored ? kept : source ?? null;
       mark(saved ? "told" : "pending");
       show(kept, true, saved);
     },
-    [begin, discard, show]
+    [begin, changed, show]
   );
 
   // The looking screen comes first, on the home sky, because a large photo can take a while to open.
@@ -276,14 +298,26 @@ export default function Sky() {
     [ask, begin, restore]
   );
 
-  // Never upload a drop on another screen or while the disclosure is outside the viewport.
+  // Pinch zoom can show only a small part of the layout. If the whole notice cannot fit,
+  // let the visitor pan and read it, then explicitly acknowledge it for one choice.
   const canChoose = useCallback(() => {
     const note = notice.current;
     if (!note) return false;
     const box = note.getBoundingClientRect();
-    if (box.height > 0 && box.top >= 0 && box.bottom <= innerHeight) return true;
+    const { offsetLeft: left, offsetTop: top, width, height, scale } =
+      window.visualViewport ?? { offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight, scale: 1 };
+    const visible = box.width > 0 && box.height > 0 && box.left >= left && box.top >= top && box.right <= left + width && box.bottom <= top + height;
+    if (visible || acknowledged.current?.checked) {
+      if (acknowledged.current) acknowledged.current.checked = false;
+      setReview(false);
+      setWord(null);
+      return true;
+    }
+    note.focus({ preventScroll: true });
     note.scrollIntoView({ block: "center" });
-    setWord({ text: "อ่านเรื่องรูปด้านบน แล้วเลือกรูปหรือวางอีกครั้งนะ" });
+    const zoomed = scale > 1 || box.width > width || box.height > height;
+    setReview(zoomed);
+    setWord({ text: zoomed ? "อ่านเรื่องรูปด้านบน แล้วติ๊กก่อนเลือกรูปหรือวางอีกครั้งนะ" : "อ่านเรื่องรูปด้านบน แล้วเลือกรูปหรือวางอีกครั้งนะ" });
     return false;
   }, []);
 
@@ -310,9 +344,17 @@ export default function Sky() {
   }, [take, canChoose]);
 
   const privacy = (
-    <p className="tiny privacy" ref={notice} id="privacy">
-      Gemini ของ Google จะดูรูปนี้ และ Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้านะ <Link href="/about">อ่านเพิ่ม</Link>
-    </p>
+    <>
+      <p className="tiny privacy" ref={notice} id="privacy" tabIndex={-1}>
+        Gemini ของ Google จะดูรูปนี้ และ Google อาจเก็บไว้พัฒนาบริการ เลือกรูปที่มีแต่ฟ้านะ <Link href="/about">อ่านเพิ่ม</Link>
+      </p>
+      {review && (
+        <label className="quiet review">
+          <input type="checkbox" ref={acknowledged} aria-describedby="privacy" />
+          อ่านเรื่องการใช้รูปแล้ว
+        </label>
+      )}
+    </>
   );
   const pick = (label: string, className: string, camera = false) => (
     <label className={className}>
@@ -343,9 +385,7 @@ export default function Sky() {
   };
   const stillHere = () => {
     if (now.current !== view) return false;
-    if (!view.saved || sameSky(read(), view.saved)) return true;
-    discard(GONE);
-    return false;
+    return !view.saved || !changed(view.saved);
   };
   const said = word && (
     <p className="note" role={word.bad ? "alert" : undefined}>

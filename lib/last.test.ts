@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { forget, keep, LAST, read, type Kept } from "./last";
+import { forget, keep, LAST, photoId, read, type Kept } from "./last";
 
 const first: Kept = {
   id: "one",
@@ -9,6 +9,7 @@ const first: Kept = {
   told: { name: "ฟ้า", look: "เมฆ", heal: "พัก", step: "ยืน" }
 };
 const second = { ...first, id: "two" };
+const voice = { ...second, photoId: photoId(first), voice: 1 };
 
 beforeEach(() => {
   const store = new Map<string, string>();
@@ -24,7 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("a stale tab cannot remove a new reading, even for the same image at the same time", async () => {
+it("a stale tab cannot remove a separate upload, even for the same image at the same time", async () => {
   await keep(first);
   const displayed = read()!;
   await keep(second);
@@ -35,9 +36,27 @@ it("a stale tab cannot remove a new reading, even for the same image at the same
   expect(await forget(displayed)).toBe("changed");
 });
 
+it.each([first, { ...first, id: undefined }])("removes a photo after other tabs have changed its voice twice", async (original) => {
+  await keep(original);
+  const displayed = read()!;
+  const next = { ...voice, photoId: photoId(displayed) };
+  expect(await keep(next, undefined, displayed)).toBe(true);
+  const saved = read()!;
+  expect(await keep({ ...next, id: "three", photoId: photoId(saved) }, undefined, saved)).toBe(true);
+  expect(await forget(displayed)).toBe("removed");
+  expect(read()).toBeNull();
+  expect(await keep(next, undefined, displayed)).toBe(false);
+});
+
+it("a new upload cannot pass as a voice update, even if its pixels and date match", async () => {
+  await keep(first);
+  expect(await keep(second, undefined, first)).toBe(false);
+  expect(read()).toEqual(first);
+});
+
 it.each(["deleted", "replaced", "expired", "cancelled"] as const)("checks the original inside the write lock after it was %s", async (event) => {
   await keep(first);
-  const next = { ...first, id: "another voice", voice: 1 };
+  const next = { ...voice, id: "another voice" };
   const controller = new AbortController();
   let release!: () => void;
   const waiting = new Promise<void>((resolve) => (release = resolve));
@@ -54,18 +73,18 @@ it.each(["deleted", "replaced", "expired", "cancelled"] as const)("checks the or
 
 it("updates the same sky once and rejects a later reply from another tab", async () => {
   await keep(first);
-  expect(await keep(second, undefined, first)).toBe(true);
-  expect(await keep({ ...first, id: "late" }, undefined, first)).toBe(false);
-  expect(read()).toEqual(second);
+  expect(await keep(voice, undefined, first)).toBe(true);
+  expect(await keep({ ...voice, id: "late" }, undefined, first)).toBe(false);
+  expect(read()).toEqual(voice);
 });
 
 it("a new voice preserves the original expiry even on the last day", async () => {
   const day = 86_400_000;
   const original = { ...first, day: first.day - 29 * day };
   await keep(original);
-  expect(await keep(second, undefined, original)).toBe(false);
+  expect(await keep(voice, undefined, original)).toBe(false);
   expect(read()).toEqual(original);
-  const changed = { ...second, day: original.day, voice: 1 };
+  const changed = { ...voice, day: original.day };
   expect(await keep(changed, undefined, original)).toBe(true);
   expect(read()).toEqual(changed);
   vi.spyOn(Date, "now").mockReturnValue(original.day + 30 * day);
@@ -74,7 +93,7 @@ it("a new voice preserves the original expiry even on the last day", async () =>
 
 it.each(["busy", "often", "offline"] as const)("a spare voice (%s) leaves the saved reading intact", async (why) => {
   await keep(first);
-  const spare = { ...second, voice: 1, told: { ...second.told, why } };
+  const spare = { ...voice, told: { ...voice.told, why } };
   expect(await keep(spare, undefined, first)).toBe(false);
   expect(read()).toEqual(first);
   expect(await keep(spare)).toBe(true);

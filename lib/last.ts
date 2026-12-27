@@ -2,8 +2,8 @@ import type { Reading } from "@/lib/gemini";
 import type { Photo } from "@/lib/photo";
 
 export type Told = Reading & { why?: "busy" | "often" | "offline" };
-// Pictures kept before we gave each reading an id can still be viewed and removed.
-export type Kept = { photo: Photo; told: Told; voice: number; day: number; id?: string };
+// Each reading has its own id. Another voice remembers the first reading's id as the photo's identity.
+export type Kept = { photo: Photo; told: Told; voice: number; day: number; id?: string; photoId?: string | null };
 
 export const LAST = "innersky.last";
 export const KEPT_FOR = 30 * 24 * 60 * 60_000;
@@ -21,13 +21,19 @@ async function change<T>(run: () => T): Promise<T> {
   return run();
 }
 
+// null identifies an old photo saved before readings had ids. A new upload always has its own id.
+export const photoId = (sky: Kept) => sky.photoId === undefined ? sky.id ?? null : sky.photoId;
+export const samePhoto = (current: Kept | null, expected: Kept) =>
+  !!current && current.day === expected.day && photoId(current) === photoId(expected) && current.photo?.src === expected.photo.src;
+
 export const sameSky = (current: Kept | null, expected: Kept) =>
-  !!current && current.day === expected.day && current.id === expected.id && current.photo?.src === expected.photo.src;
+  !!current && current.id === expected.id && samePhoto(current, expected);
 
 export async function forget(expected: Kept): Promise<"removed" | "changed" | "failed"> {
   try {
     return await change(() => {
-      if (!sameSky(stored(), expected)) return "changed";
+      // Delete the displayed photo even if another tab has since given it different words.
+      if (!samePhoto(stored(), expected)) return "changed";
       localStorage.removeItem(LAST);
       return "removed";
     });
@@ -52,7 +58,7 @@ export const read = (): Kept | null => {
 /** Another voice is an update to the original reading. Check its version inside the same lock as the write. */
 export async function keep(last: Kept, signal?: AbortSignal, source?: Kept) {
   // A different voice may change the words, never the age of the photo. A spare stays on screen only.
-  if (source && (last.told.why || last.day !== source.day)) return false;
+  if (source && (last.told.why || !samePhoto(last, source))) return false;
   try {
     return await change(() => {
       if (signal?.aborted) return false;
