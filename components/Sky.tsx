@@ -16,7 +16,7 @@ import { within } from "@/lib/within";
 
 type Phase = "home" | "looking" | "told" | "voices" | "nosky";
 /** `slow` marks words that have just been written: only those arrive phrase by phrase. */
-type View = { phase: Phase; photo: Photo | null; told: Told | null; voice: number; day: number; slow?: boolean; saved?: Kept };
+type View = { phase: Phase; photo: Photo | null; told: Told | null; voice: number; day: number; slow?: boolean; saved?: Kept; temporary?: boolean };
 /** One line under the buttons: something went wrong (`bad`), or something was done. */
 type Word = { text: string; bad?: boolean } | null;
 
@@ -85,8 +85,9 @@ export default function Sky() {
   }, [view]);
   useEffect(() => tell("open"), []);
 
-  const show = useCallback((kept: Kept, slow = false, stored = true) => {
-    setView({ ...kept, phase: "told", slow, saved: stored ? kept : undefined });
+  // Even when the latest words could not be stored, the original photo can still expire or be deleted.
+  const show = useCallback((kept: Kept, slow = false, saved: Kept | null = kept) => {
+    setView({ ...kept, phase: "told", slow, saved: saved ?? undefined, temporary: !!saved && saved !== kept });
   }, []);
 
   // Runs when the page opens and on every step back or forward, so Back leads home and a refresh keeps the words.
@@ -98,6 +99,7 @@ export default function Sky() {
     asking.current?.abort();
     const kept = read();
     const to = landing(location.hash, !!kept, place);
+    if (location.hash === "#sky" && !kept && place?.sky !== "pending") arriving.current ??= GONE;
     if (to === "back") {
       // Asked once only: while developing, React opens the page twice.
       if (!leaving.current) history.back();
@@ -247,12 +249,13 @@ export default function Sky() {
         return setView((seen) => ({ ...seen, phase: "nosky" }));
       }
       const id = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
-      const kept = { id, photo: from, told: answer, voice: how, day: Date.now() };
+      const kept = { id, photo: from, told: answer, voice: how, day: source?.day ?? Date.now() };
       const stored = await keep(kept, stop.signal, source);
       if (stop.signal.aborted) return;
       if (!stored && source && !sameSky(read(), source)) return discard(GONE);
-      mark(stored ? "told" : "pending");
-      show(kept, true, stored);
+      const saved = stored ? kept : source ?? null;
+      mark(saved ? "told" : "pending");
+      show(kept, true, saved);
     },
     [begin, discard, show]
   );
@@ -336,7 +339,13 @@ export default function Sky() {
     const result = await forget(view.saved);
     if (now.current !== view) return;
     if (result === "failed") return setWord({ text: "ลบรูปจากเครื่องไม่สำเร็จ ลองอีกครั้งนะ", bad: true });
-    home(result === "removed" ? { text: "ลบออกจากเครื่องแล้ว" } : GONE);
+    discard(result === "removed" ? { text: "ลบออกจากเครื่องแล้ว" } : GONE);
+  };
+  const stillHere = () => {
+    if (now.current !== view) return false;
+    if (!view.saved || sameSky(read(), view.saved)) return true;
+    discard(GONE);
+    return false;
   };
   const said = word && (
     <p className="note" role={word.bad ? "alert" : undefined}>
@@ -418,7 +427,7 @@ export default function Sky() {
                 <Phrases>{WHY[told.why]}</Phrases>
               </p>
             )}
-            <Keep key={told.heal} photo={photo} told={told} date={dateOf(day)} late={late}>
+            <Keep key={view.temporary ? "temporary" : told.heal} photo={photo} told={told} date={dateOf(day)} late={late} stillHere={stillHere}>
               {told.why ? (
                 <button className="quiet" onClick={() => void ask(photo, voice, view.saved)}>
                   ลองดูฟ้าอีกครั้ง
@@ -428,11 +437,21 @@ export default function Sky() {
                   ฟังอีกแบบ
                 </button>
               )}
+              {view.temporary && (
+                <button className="quiet" onClick={() => view.saved && stillHere() && show(view.saved)}>
+                  กลับไปประโยคเดิม
+                </button>
+              )}
               <button className="quiet" onClick={() => home()}>
                 โยนฟ้าผืนใหม่
               </button>
             </Keep>
             {said}
+            {view.temporary && !told.why && (
+              <p className="note" role="status">
+                เครื่องนี้ยังจำประโยคเดิมอยู่ ถ้าชอบประโยคใหม่ เก็บภาพนี้ไว้ก่อนออกนะ
+              </p>
+            )}
             <div className={`after${late}`}>
               <h2>ลองทำ ถ้าพอมีแรง</h2>
               <p className="step">
@@ -517,7 +536,7 @@ function Looking({ onStop }: { onStop: () => void }) {
   );
 }
 
-function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told; date: string; late: string; children: React.ReactNode }) {
+function Keep({ photo, told, date, late, stillHere, children }: { photo: Photo; told: Told; date: string; late: string; stillHere: () => boolean; children: React.ReactNode }) {
   const [file, setFile] = useState<File | null>(null);
   const [failed, setFailed] = useState(false);
   const [showing, setShowing] = useState<{ id: number; src: string } | null>(null);
@@ -539,8 +558,8 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
     };
   }, [draw]);
 
-  const save = async (file: File) => {
-    const id = ++opening.current;
+  const save = async (file: File, id = ++opening.current) => {
+    if (!stillHere()) return;
     const touch = matchMedia("(pointer: coarse)").matches;
     if (touch && navigator.canShare?.({ files: [file] })) {
       try {
@@ -555,7 +574,7 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
       // Prepare the picture before adding a history step. Its previous close may still be going back.
       const src = await asData(file);
       if (closing.current) await closing.current;
-      if (opening.current !== id) return;
+      if (opening.current !== id || !stillHere()) return;
       // Its own step in the history, so the phone's Back closes the picture and stays on this sky.
       const place = placeOf(history.state);
       if (!place?.sheet) history.pushState({ innersky: { ...(place ?? { sky: "told", back: false }), sheet: true } }, "");
@@ -586,13 +605,15 @@ function Keep({ photo, told, date, late, children }: { photo: Photo; told: Told;
   }, []);
   // After a failed drawing the button draws again, then saves.
   const again = async () => {
+    const id = ++opening.current;
     setFailed(false);
     try {
       const made = await draw();
+      if (opening.current !== id) return;
       setFile(made);
-      await save(made);
+      await save(made, id);
     } catch {
-      setFailed(true);
+      if (opening.current === id) setFailed(true);
     }
   };
 

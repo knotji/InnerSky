@@ -3,7 +3,7 @@
  * the server, and photos are never stored here. Nothing under /api/ passes through this file.
  * Raise CACHE with every release that changes the page or the three skies, or old phones keep the old ones.
  */
-const CACHE = "innersky-7";
+const CACHE = "innersky-8";
 // Other pages worth opening without internet. Each is saved beside "/" with the files it loads.
 const PAGES = ["/about"];
 const PATIENCE = 4000;
@@ -23,8 +23,13 @@ async function keep(response) {
   const wanted = [...assetsIn(html), ...SKIES];
   const pages = [];
   for (const path of PAGES) {
-    const page = await fetch(path).catch(() => null);
-    if (!page?.ok) continue;
+    const page = await fetch(path, { cache: "no-cache" }).catch(() => null);
+    if (!page?.ok) {
+      // On first use, save what we can. On an update, leave the working pair and its files intact.
+      // Rejecting also keeps a new worker from activating over a complete older cache.
+      if (await caches.match(path)) throw new Error("Could not refresh " + path);
+      continue;
+    }
     wanted.push(...assetsIn(await page.clone().text()));
     pages.push([path, page]);
   }

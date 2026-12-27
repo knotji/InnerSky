@@ -310,6 +310,60 @@ await tap("เหงาแต่สวย");
 check((await until("!location.hash && !localStorage.getItem('innersky.last')", 3000)) && asked === beforeExpiry, "an expired sky is never sent for a second voice");
 await page("Date.now=window.realNow;delete window.realNow");
 
+console.log("a second voice near expiry");
+await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+await otherTab("({...window.sampleSky,day:Date.now()-29*86400000})");
+await until(latest);
+await tap("ดูฟ้าผืนล่าสุด");
+await told();
+await page("window.original=localStorage.getItem('innersky.last')");
+const anotherVoice = async () => {
+  await tap("ฟังอีกแบบ");
+  await until("document.querySelector('.voices')", 2000);
+  await tap("เหงาแต่สวย");
+  await until("document.querySelector('h1 .soft')", 2000);
+};
+reading = { status: 503, body: { problem: "busy" } };
+await anotherVoice();
+check((await told()) && (await page("return localStorage.getItem('innersky.last')===window.original && document.querySelector('main').innerText.includes('กลับไปประโยคเดิม')")), "a busy second voice keeps the previous reading and offers to return to it");
+await tap("กลับไปประโยคเดิม");
+await until("!document.querySelector('main').innerText.includes('กลับไปประโยคเดิม')");
+reading = good;
+await anotherVoice();
+check((await told()) && (await page("const saved=JSON.parse(localStorage.getItem('innersky.last')), old=JSON.parse(window.original);return saved.id!==old.id && saved.day===old.day")), "a successful second voice keeps the original date");
+
+// A longer reading can run out of space. The source still belongs to the device until another tab deletes it.
+await page(`window.write=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){if(key==='innersky.last')throw new DOMException('full','QuotaExceededError');window.write.call(this,key,value)}`);
+await anotherVoice();
+check((await told()) && (await page("const t=document.querySelector('main').innerText;return t.includes('ลบฟ้าผืนนี้ออกจากเครื่อง') && t.includes('เครื่องนี้ยังจำประโยคเดิมอยู่')")), "after a failed write the photo can still be removed");
+await page("Storage.prototype.setItem=window.write");
+await anotherVoice();
+await otherTab("null");
+await wait(2600);
+check(await page("return !location.hash && !document.querySelector('.photo img') && !localStorage.getItem('innersky.last')"), "a reply after a failed write cannot resurrect a deleted photo");
+
+// A retried drawing may finish even after the viewer has gone home.
+await page(`const draw=HTMLCanvasElement.prototype.toBlob;let tries=0;
+  HTMLCanvasElement.prototype.toBlob=function(done,...args){
+    if(this.height!==1920)return draw.call(this,done,...args);
+    if(!tries++)return done(null);
+    window.finishDrawing=()=>new Promise(resolve=>draw.call(this,b=>{done(b);resolve()},...args));
+  };
+  window.shared=false;navigator.canShare=()=>true;navigator.share=async()=>{window.shared=true}`);
+await otherTab("window.sampleSky");
+await until(latest);
+await tap("ดูฟ้าผืนล่าสุด");
+await until("document.querySelector('.note[role=alert]')", 5000);
+await tap("เก็บภาพนี้ไว้");
+await until("window.finishDrawing", 5000);
+await tap("ลบฟ้าผืนนี้ออกจากเครื่อง");
+await until("!location.hash && document.querySelector('#privacy')", 3000);
+await page("await window.finishDrawing()");
+await wait(250);
+check(await page("return !window.shared && !localStorage.getItem('innersky.last')"), "deletion stops a drawing retry from opening the share sheet");
+await send("Emulation.setEmulatedMedia", { features: [] });
+
 console.log("when Gemini cannot look");
 await open();
 reading = { status: 503, body: { problem: "busy" } };

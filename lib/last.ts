@@ -9,7 +9,8 @@ export const LAST = "innersky.last";
 export const KEPT_FOR = 30 * 24 * 60 * 60_000;
 
 /** The last sky stays on the visitor's device for thirty days. One without a date counts as old. */
-export const stale = (day: unknown, now = Date.now()) => typeof day !== "number" || !Number.isFinite(day) || now - day >= KEPT_FOR;
+export const stale = (day: unknown, now = Date.now()) =>
+  typeof day !== "number" || !Number.isFinite(new Date(day).getTime()) || now - day >= KEPT_FOR;
 
 const stored = (): Kept | null => JSON.parse(localStorage.getItem(LAST) ?? "null");
 
@@ -50,6 +51,8 @@ export const read = (): Kept | null => {
 
 /** Another voice is an update to the original reading. Check its version inside the same lock as the write. */
 export async function keep(last: Kept, signal?: AbortSignal, source?: Kept) {
+  // A different voice may change the words, never the age of the photo. A spare stays on screen only.
+  if (source && (last.told.why || last.day !== source.day)) return false;
   try {
     return await change(() => {
       if (signal?.aborted) return false;

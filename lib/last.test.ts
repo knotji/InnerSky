@@ -59,6 +59,35 @@ it("updates the same sky once and rejects a later reply from another tab", async
   expect(read()).toEqual(second);
 });
 
+it("a new voice preserves the original expiry even on the last day", async () => {
+  const day = 86_400_000;
+  const original = { ...first, day: first.day - 29 * day };
+  await keep(original);
+  expect(await keep(second, undefined, original)).toBe(false);
+  expect(read()).toEqual(original);
+  const changed = { ...second, day: original.day, voice: 1 };
+  expect(await keep(changed, undefined, original)).toBe(true);
+  expect(read()).toEqual(changed);
+  vi.spyOn(Date, "now").mockReturnValue(original.day + 30 * day);
+  expect(read()).toBeNull();
+});
+
+it.each(["busy", "often", "offline"] as const)("a spare voice (%s) leaves the saved reading intact", async (why) => {
+  await keep(first);
+  const spare = { ...second, voice: 1, told: { ...second.told, why } };
+  expect(await keep(spare, undefined, first)).toBe(false);
+  expect(read()).toEqual(first);
+  expect(await keep(spare)).toBe(true);
+  expect(read()).toEqual(spare);
+});
+
+it("ignores dates outside the range the picture can display", async () => {
+  localStorage.setItem(LAST, JSON.stringify({ ...first, day: 1e16 }));
+  expect(read()).toBeNull();
+  expect(await keep(second)).toBe(true);
+  expect(read()).toEqual(second);
+});
+
 it("still reads and deletes old pictures with no id, comparing their date and source", async () => {
   const old = { ...first, id: undefined };
   await keep(old);
